@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0 · Preview
+
+- Complete a cloud requirements interview in the sidebar or try it with a sample app.
+- Edit answers from the review, skip DNS when there is no domain, and confirm the shared requirements file before saving.
+- Stop when project files or choices change. Keep unsupported setups in the terminal.
+
 ## 0.1.0
 
 - Add a standalone OpsCrew sidebar with local project switching, app and environment selection and a guided sample.

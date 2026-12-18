@@ -8,7 +8,7 @@ Select the cube icon in the Activity Bar. You can also run **OpsCrew: Open Proje
 
 ## Try the sample safely
 
-From the empty view, choose **Explore a sample project**. An existing project shows **View sample** at the bottom. The sample contains two environments and a runner. Select **Inventory**, then **Workflow** and **Preview next step**. No files are written, commands run or credentials requested. Choose **Exit sample** to return.
+From the empty view, choose **Explore a sample project**. An existing project shows **View sample** at the bottom. The sample contains two environments and a runner. Select **Inventory**, then **Workflow → Try interview**. Enter a budget, choose a provider, and finish the sample. Select any row in the review to edit it. No files are written, commands run or credentials requested. Choose **Exit sample** to return.
 
 ## Select a local project
 
@@ -28,11 +28,21 @@ The extension uses a separate local Node process for OpsCrew. It does not requir
 
 1. **Scan repository** runs `opscrew scan --offline`. It writes `opscrew/SECURITY_SCAN.md` and local scan state. The offline scan skips online dependency checks. Missing external scanners can also reduce coverage. Check the report, including any high or critical findings, before relying on it.
 2. **Analyze app** runs `opscrew analyze --no-ai` for the selected app. Inspect the generated architecture files and correct any assumptions about the start command or services.
-3. **Set requirements** opens the normal interactive OpsCrew interview. Review the app name and installation before running. Requirements can be shared by several environments. Answer prompts in the terminal. A provider or host selection may trigger network checks. Cancel if you want to remain offline.
+3. **Set requirements → Start interview** opens a sidebar questionnaire for a supported cloud app. Check the installation, folder and app before allowing OpsCrew to load questions. Choose **Interview in terminal** for other targets, server credentials, certificate decisions or additional component questions.
 4. **Design deployment** starts OpsCrew design for the selected app and environment. Review the target, cost and options. This step can query a provider. It may write a plan. The extension does not approve a design on your behalf.
 5. **Review plan** opens the existing plan in VS Code. Check service configuration, storage, security, estimated cost and the requested changes. Continue with the normal OpsCrew workflow for adaptation and approval if you want to deploy.
 
 The terminal stays visible so you can inspect its output. Close it or refresh the sidebar after the command exits. Workflow progress comes from the presence of files. A command that reports findings can still create a report. Files can predate the most recent code changes. Use **Files** to reopen reports and rerun steps.
+
+## Review and save requirements
+
+Use **Next** and **Back** to move between questions. Pick a folder when OpsCrew finds several. Enter a positive monthly budget in EUR or USD. A domain is optional. **Decide later** also clears the DNS selection. Use the keyboard with Tab, arrow keys and Enter. Choose a row under **Review requirements** to edit its answer.
+
+Check the app and destination above the questions. The file is shared across environments for this app. Selecting staging does not create a staging override. Use **Save requirements** and confirm the separate VS Code prompt. OpsCrew may check repository visibility with GitHub at load and save. It may update analysis when choosing an app folder. No infrastructure changes run. Close any completed workflow terminal before starting the interview.
+
+Use **Files → Edit shared requirements** to revisit supported saved answers. When the installed build omits the encryption question, use **Interview in terminal** to change that preference. The sidebar leaves it out of the answers. Regenerate an existing design after changing requirements.
+
+The draft stays in memory until you close the interview. The extension rechecks questions, choices, project scope, analysis and shared requirements before submitting. On a conflict, cancel and start again. If the outcome is unknown, inspect **Files** before retrying. The extension passes reviewed answers to the local CLI in a temporary JSON file outside the repository and removes it after the command finishes.
 
 ## Understand the inventory
 

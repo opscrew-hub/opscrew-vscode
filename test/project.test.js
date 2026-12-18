@@ -234,3 +234,98 @@ test("approving offline scan requests only the reviewed arguments", async (t) =>
   assert.equal(term.cwd, root);
   assert.deepEqual(term.shellArgs, [path.join(root, "opscrew.js"), "scan", "--offline"]);
 });
+
+const engine = require("../src/engine");
+const interview = require("../src/interview");
+async function interviewed(t) {
+  const setup = await panel(t);
+  const { root, api, log, c } = setup;
+  await write(root, "opscrew/SECURITY_SCAN.md");
+  await write(root, "opscrew/architecture.json", "{}");
+  await c.handle({ type: "refresh" });
+  const current = () => log.states.at(-1);
+  api.window.showInformationMessage = async () => "Load questions";
+  const read = t.mock.method(engine, "interviewQuestions", async () =>
+    structuredClone(interview.sample),
+  );
+  const save = t.mock.method(interview, "save", async (target, answers, check) => {
+    assert.equal(target.root, root);
+    assert.equal(target.app, ".");
+    assert.equal(await check(), true);
+    await write(root, "opscrew/requirements.yaml", "fixture");
+    return "success";
+  });
+  await c.handle({ type: "interview", revision: current().revision });
+  const { id, questions } = current().interview;
+  const answers = Object.fromEntries(
+    questions.map((q) => [
+      q.id,
+      q.kind === "money" ? { amount: 14, currency: "EUR" } : (q.default ?? ""),
+    ]),
+  );
+  const send = () => c.handle({ type: "saveInterview", revision: current().revision, id, answers });
+  return { ...setup, current, send, save, read, answers };
+}
+test("review is scoped, cancellation retains the draft and ten submissions write only once", async (t) => {
+  const { api, log, send, save, current, root } = await interviewed(t);
+  await send();
+  assert.equal(save.mock.callCount(), 0);
+  assert.ok(current().interview);
+  assert.ok(!JSON.stringify(current()).includes(root));
+  api.window.showWarningMessage = async () => "Save requirements";
+  await Promise.all(Array.from({ length: 10 }, send));
+  assert.equal(save.mock.callCount(), 1);
+  assert.equal(current().interview, undefined);
+  assert.equal(current().steps.find((s) => s.state === "current").id, "design");
+  assert.equal(log.terminals.length, 0);
+});
+test("a changed requirements file blocks save even after approval", async (t) => {
+  const { api, send, save, current, root } = await interviewed(t);
+  api.window.showWarningMessage = async () => {
+    await write(root, "opscrew/requirements.yaml", "edited elsewhere");
+    return "Save requirements";
+  };
+  await send();
+  assert.equal(save.mock.callCount(), 0);
+  assert.equal(current().interview.blocked, true);
+  assert.equal(
+    await fs.readFile(path.join(root, "opscrew/requirements.yaml"), "utf8"),
+    "edited elsewhere",
+  );
+});
+test("a disappeared provider blocks the write", async (t) => {
+  const { api, send, save, current, read } = await interviewed(t);
+  api.window.showWarningMessage = async () => "Save requirements";
+  read.mock.mockImplementation(async () => {
+    const raw = structuredClone(interview.sample);
+    raw.questions.find((q) => q.id === "provider").options.pop();
+    return raw;
+  });
+  await send();
+  assert.equal(save.mock.callCount(), 0);
+  assert.ok(current().interview.blocked);
+});
+test("discarding a draft or losing trust never launches the CLI", async (t) => {
+  const { api, c, send, save, current } = await interviewed(t);
+  await c.handle({ type: "refresh" });
+  assert.ok(current().interview);
+  api.window.showWarningMessage = async () => "Discard";
+  await c.handle({ type: "cancelInterview", revision: current().revision });
+  assert.equal(current().interview, undefined);
+  await c.handle({ type: "interview", revision: current().revision });
+  assert.ok(current().interview);
+  api.workspace.isTrusted = false;
+  await send();
+  assert.equal(current().interview, undefined);
+  assert.equal(save.mock.callCount(), 0);
+});
+test("unknown completion requires inspection before any retry", async (t) => {
+  const { api, send, save, current } = await interviewed(t);
+  api.window.showWarningMessage = async () => "Save requirements";
+  save.mock.mockImplementation(async () => "unknown");
+  await send();
+  assert.match(current().note, /unknown/);
+  assert.equal(current().interview.blocked, true);
+  await send();
+  assert.equal(save.mock.callCount(), 1);
+});

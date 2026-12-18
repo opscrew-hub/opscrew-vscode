@@ -122,7 +122,7 @@ const steps = [
     "interview",
     "Set requirements",
     "Start interview",
-    "Answer OpsCrew’s questions about traffic, budget and hosting in an interactive terminal.",
+    "Choose traffic, budget and hosting in the sidebar. Review the shared requirements before saving.",
   ],
   [
     "design",

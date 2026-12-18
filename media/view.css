@@ -452,3 +452,118 @@ summary svg:first-child,
 .alert {
   color: var(--vscode-editorWarning-foreground, #f2bb6d);
 }
+
+.interview {
+  padding-top: 8px;
+  overflow-wrap: anywhere;
+}
+.interview .caption {
+  margin-bottom: 16px;
+}
+.interview .tag {
+  flex: none;
+}
+.interview h1 {
+  font-size: 1.28rem;
+  margin-bottom: 10px;
+  outline: none;
+}
+.interview .text {
+  width: auto;
+  color: var(--muted);
+}
+.interview .choice,
+.interview .answer {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  cursor: pointer;
+  line-height: 1.4;
+  text-align: left;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+.interview .choice:hover {
+  background: var(--hover);
+}
+.interview .choice:has(:checked) {
+  border-color: var(--gold);
+  background: var(--accent-bg);
+}
+.interview input {
+  accent-color: var(--gold);
+  margin: 3px 0 0;
+}
+.interview .choice:focus-within,
+.entry:focus {
+  outline: 1px solid var(--vscode-focusBorder, #77b3fa);
+  outline-offset: 2px;
+}
+.interview .origin {
+  display: block;
+  color: var(--gold);
+  margin: 0 0 7px;
+}
+.interview .origin:empty,
+.interview .issue:empty {
+  display: none;
+}
+.choices,
+.answers {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.interview .answer {
+  justify-content: space-between;
+  align-items: center;
+  border-width: 0 0 1px;
+  border-radius: 0;
+  padding: 7px 3px;
+}
+.interview .answer svg {
+  flex: none;
+  color: var(--muted);
+}
+.interview small,
+.interview strong {
+  display: block;
+}
+.interview .issue {
+  color: var(--vscode-errorForeground, #ff9696);
+}
+.interview .entry {
+  display: block;
+  min-width: 0;
+  width: 100%;
+  font: inherit;
+  color: var(--vscode-input-foreground, var(--ink));
+  background: var(--vscode-input-background, var(--control));
+  border: 1px solid var(--vscode-input-border, var(--line));
+  padding: 8px;
+  border-radius: 3px;
+  margin: 0;
+}
+.interview .picker {
+  flex: 0 0 82px;
+}
+.response .row {
+  margin: 14px 0 8px;
+}
+.response .quiet {
+  min-height: 33px;
+  padding-inline: 10px;
+}
+.interview > .text,
+.response > .text {
+  margin: 8px auto;
+}
+@media (forced-colors: active) {
+  .interview .choice:has(:checked) {
+    border: 2px solid Highlight;
+  }
+  .interview .choice {
+    border: 1px solid ButtonText;
+  }
+}

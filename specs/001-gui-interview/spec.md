@@ -2,7 +2,8 @@
 
 **Feature directory** `specs/001-gui-interview`  
 **Created** 2026-12-18  
-**Status** Ready for planning  
+**Status** Cloud interview implemented on the feature branch. User acceptance testing remains open.
+
 **User need** Complete OpsCrew’s deployment questionnaire in the editor, understand what will change and save the answers for the intended app.
 
 ## User Scenarios & Testing

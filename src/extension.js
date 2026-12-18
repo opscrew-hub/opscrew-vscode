@@ -4,6 +4,8 @@ const fs = require("node:fs/promises");
 const { randomBytes } = require("node:crypto");
 const project = require("./project");
 const engine = require("./engine");
+const interview = require("./interview");
+const { isDeepStrictEqual } = require("node:util");
 
 const recentKey = "projects.v1",
   buildKey = "opscrew.build";
@@ -14,6 +16,8 @@ function markup(webview, uri) {
  <meta name="viewport" content="width=device-width, initial-scale=1">
  <link rel="stylesheet" href="${uri("view.css")}"></head><body>
  <main id="app" aria-label="OpsCrew projects"></main>
+ <script nonce="${nonce}" src="${uri("fields.js")}"></script>
+ <script nonce="${nonce}" src="${uri("interview.js")}"></script>
  <script nonce="${nonce}" src="${uri("view.js")}"></script>
  </body></html>`;
 }
@@ -57,6 +61,7 @@ function controller(vscode, context) {
       note,
       sample,
       disabled: !permitted(),
+      interview: permitted() ? draft?.panel : undefined,
       project: sample ? "Harbor Studio" : root ? path.basename(root) : "",
       projects: roots.map((p, index) => ({
         index,
@@ -250,6 +255,166 @@ function controller(vscode, context) {
     terminal.show();
     note = "Review the terminal, then refresh to see the new files.";
   }
+  let draft;
+  function targetAvailable() {
+    return ![...sessions.values()].includes(root) && projects().includes(root);
+  }
+  async function startInterview() {
+    if (!model || !project.guide(files).some((s) => s.id === "interview" && s.state !== "waiting"))
+      return;
+    const id = randomBytes(12).toString("hex");
+    const destination = project.paths(app, "prod").interview;
+    if (sample) {
+      draft = {
+        panel: { id, questions: interview.fields(interview.sample), destination, prefilled: false },
+      };
+      return;
+    }
+    if (!targetAvailable())
+      throw Error("Finish any active OpsCrew task and refresh the project first.");
+    if (env !== "prod" && files.some((f) => f.id === "interview" && !f.shared))
+      throw Error(
+        "This environment has its own requirements. Select the main app environment to edit shared requirements.",
+      );
+    const snap = selections(),
+      owner = view,
+      file = await pickBuild();
+    if (!file || !still(snap) || owner !== view) return;
+    const node = await engine.nodeBinary();
+    const detail = [
+      root,
+      "App · " + app + "   /   " + destination,
+      file,
+      "Read the app’s questions and defaults. OpsCrew may check repository visibility on GitHub. Shared requirements affect all environments that use this file. Nothing is saved yet.",
+    ].join("\n\n");
+    if (
+      (await ui.showInformationMessage(
+        "Load requirements questions?",
+        { modal: true, detail },
+        "Load questions",
+      )) !== "Load questions" ||
+      !still(snap) ||
+      owner !== view
+    )
+      return;
+    const baseline = await interview.snapshot(root, app);
+    if (!still(snap) || owner !== view || !targetAvailable()) return;
+    const raw = await engine.interviewQuestions(file, root, node, app);
+    if (!still(snap) || !targetAvailable() || owner !== view) return;
+    const questions = interview.fields(raw);
+    if (raw.prefilled !== (baseline.requirements !== null))
+      throw Error("Check the app’s saved requirements in the terminal before editing.");
+    draft = {
+      panel: { id, questions, destination, prefilled: raw.prefilled },
+      target: { root, app, node, file },
+      baseline,
+      owner,
+    };
+  }
+  async function submitInterview(msg) {
+    const active = draft;
+    if (!active || msg.id !== active.panel.id || active.panel.blocked) return;
+    const answers = interview.validate(active.panel.questions, msg.answers);
+    if (sample) {
+      files = files.filter((f) => f.id !== "interview");
+      files.push({ id: "interview", title: "Requirements", file: "requirements.yaml" });
+      draft = undefined;
+      note = "Sample complete. Nothing was saved.";
+      return;
+    }
+    const snap = selections();
+    const { panel, target, baseline } = active;
+    const current = () =>
+      still(snap) &&
+      draft === active &&
+      view === active.owner &&
+      targetAvailable() &&
+      root === target.root &&
+      app === target.app &&
+      store.get(buildKey) === target.file;
+    if (!current()) throw Error("Project changed. Reopen the interview.");
+    const detail = [
+      root,
+      panel.destination,
+      target.file,
+      "App · " +
+        app +
+        "   /   " +
+        answers.provider +
+        "   /   " +
+        answers.budgetMonthly.amount +
+        " " +
+        answers.budgetMonthly.currency +
+        " per month",
+      "OpsCrew will check the questions again, validate your answers and write shared requirements and local interview state. It may check GitHub and repeat analysis for a selected app folder. No design or deployment will start.",
+    ].join("\n\n");
+    if (
+      (await ui.showWarningMessage(
+        panel.prefilled ? "Update shared requirements?" : "Save shared requirements?",
+        { modal: true, detail },
+        "Save requirements",
+      )) !== "Save requirements" ||
+      !current()
+    )
+      return;
+    const fresh = await engine.interviewQuestions(target.file, root, target.node, app);
+    const unchanged = async () =>
+      isDeepStrictEqual(baseline, await interview.snapshot(target.root, target.app)) && current();
+    if (
+      !current() ||
+      !isDeepStrictEqual(panel.questions, interview.fields(fresh)) ||
+      fresh.prefilled !== panel.prefilled ||
+      !(await unchanged())
+    ) {
+      panel.blocked = true;
+      throw Error(
+        "The app or available choices changed. Cancel and reload the interview before saving.",
+      );
+    }
+    let result, after;
+    try {
+      result = await interview.save(target, answers, unchanged);
+      after = await interview.snapshot(target.root, target.app);
+    } catch {
+      result = "unknown";
+    }
+    if (!current()) return;
+    if (
+      result === "success" &&
+      after.requirements !== null &&
+      after.requirements !== baseline.requirements
+    ) {
+      draft = undefined;
+      await refresh(false);
+      note =
+        "Saved " +
+        panel.destination +
+        (files.some((f) => f.id === "design")
+          ? ". Run design again to update your existing plan."
+          : ". Design is next. No deployment started.");
+    } else if (result === "failed" && isDeepStrictEqual(baseline, after)) {
+      note =
+        "OpsCrew could not save these answers. Review them or open the terminal interview for details.";
+    } else {
+      panel.blocked = true;
+      note =
+        "Save status unknown. Close the interview and inspect the requirements before retrying.";
+    }
+  }
+  async function discard() {
+    if (!draft) return true;
+    if (
+      !draft.panel.blocked &&
+      (await ui.showWarningMessage(
+        "Discard this interview?",
+        { modal: true, detail: "Unsaved answers will be lost." },
+        "Discard",
+      )) !== "Discard"
+    )
+      return false;
+    draft = undefined;
+    return true;
+  }
   function demo() {
     sample = true;
     app = ".";
@@ -292,7 +457,13 @@ function controller(vscode, context) {
     }
     if (busy || (msg.revision !== undefined && msg.revision !== revision)) return;
     if (msg.type === "guide") return guide();
+    if (
+      ["interview", "saveInterview", "cancelInterview"].includes(msg.type) &&
+      msg.revision !== revision
+    )
+      return;
     if (!permitted()) {
+      draft = undefined;
       send();
       return;
     }
@@ -301,8 +472,37 @@ function controller(vscode, context) {
     revision++;
     send();
     try {
+      if (draft && msg.type !== "saveInterview") {
+        if (
+          ![
+            "cancelInterview",
+            "refresh",
+            "add",
+            "app",
+            "env",
+            "select",
+            "exitDemo",
+            "run",
+            "engine",
+            "inventory",
+          ].includes(msg.type)
+        )
+          return;
+        if (msg.type === "run" && msg.value !== "interview") return;
+        if (!(await discard()) || !permitted()) return;
+        if (msg.type === "cancelInterview") {
+          await refresh(false);
+          return;
+        }
+      }
       const i = msg.index;
       switch (msg.type) {
+        case "interview":
+          await startInterview();
+          break;
+        case "saveInterview":
+          await submitInterview(msg);
+          break;
         case "init":
         case "refresh":
           await refresh();
@@ -396,7 +596,10 @@ function controller(vscode, context) {
       webview.options = { enableScripts: true, localResourceRoots: [media] };
       webview.onDidReceiveMessage(handle, undefined, context.subscriptions);
       next.onDidDispose(() => {
-        if (view === next) view = undefined;
+        if (view === next) {
+          view = undefined;
+          draft = undefined;
+        }
       });
       webview.html = markup(webview, (file) =>
         webview.asWebviewUri(vscode.Uri.joinPath(media, file)),

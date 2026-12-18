@@ -184,21 +184,34 @@ function workflow() {
     }
     if (s === current) {
       content.append(el("p", "", s.body));
-      const act = data.sample
-        ? button(
+      if (s.id === "interview") {
+        content.append(
+          button(data.sample ? "Try interview" : s.action, "interview", "primary", "arrow"),
+        );
+        content.append(
+          data.sample
+            ? button("Preview next step", "preview", "text")
+            : button("Interview in terminal", () => send("run", { value: "interview" }), "text"),
+        );
+      } else if (data.sample) {
+        content.append(
+          button(
             s.id === "review" ? "Restart walkthrough" : "Preview next step",
-            () => send("preview"),
+            "preview",
             "primary",
             "arrow",
-          )
-        : button(
+          ),
+        );
+      } else {
+        content.append(
+          button(
             s.action,
             () => send("run", { value: s.id }),
             "primary",
             s.id === "review" ? "file" : "play",
-          );
-
-      content.append(act);
+          ),
+        );
+      }
     }
     li.append(dot, content);
     list.append(li);
@@ -286,15 +299,18 @@ function files() {
   if (!data.sample) {
     const rerun = data.steps.filter((s) => s.state === "done");
     if (rerun.length) area.append(el("h2", "", "Update files"));
-    for (const s of rerun)
+    for (const s of rerun) {
+      if (s.id === "interview")
+        area.append(button("Edit shared requirements", "interview", "text", "reload"));
       area.append(
         button(
-          "Repeat " + s.title.toLowerCase(),
+          s.id === "interview" ? "Interview in terminal" : "Repeat " + s.title.toLowerCase(),
           () => send("run", { value: s.id }),
           "text",
           "reload",
         ),
       );
+    }
   }
   mount.append(area);
 }
@@ -312,6 +328,11 @@ function render() {
     start();
     return;
   }
+  if (data.interview) {
+    renderInterview(data.interview);
+    return;
+  }
+  resetInterview();
   projectHeader();
   if (tab === "Workflow") workflow();
   else if (tab === "Files") files();

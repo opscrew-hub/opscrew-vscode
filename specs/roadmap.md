@@ -10,7 +10,7 @@ The sidebar already switches projects, apps and environments, reads local invent
 
 | Order | User journey | What moves into the GUI | Ready to ship when |
 | --- | --- | --- | --- |
-| [001](001-gui-interview/spec.md) · Next | Answer the requirements interview | Guided questions, relevant follow-ups, review, edit and save for one supported cloud app | A developer can finish without typing commands. Cancelling leaves files unchanged. Unsupported cases keep the existing terminal path. |
+| [001](001-gui-interview/spec.md) · In progress | Answer the requirements interview | Guided questions, relevant follow-ups, review, edit and save for one supported cloud app | A developer can finish without typing commands. Cancelling leaves files unchanged. Unsupported cases keep the existing terminal path. |
 | 002 · Next | Compare deployment designs | Show eligible designs side by side with monthly estimate, currency, included resources, exclusions, data location and trade-offs | The user can explain a price difference, pick an option and reopen the saved plan. Updated requirements invalidate old choices. |
 | 003 · Next | Run and understand local checks | Show scan and analysis progress, missing scanners, findings, affected files, warnings and retry controls | Users can distinguish a failed run, an incomplete scan and a successful run with findings. A stale report never appears as a fresh result. |
 | 004 · Later | Review app changes | Preview the files OpsCrew wants to change and open diffs. Offer separate actions to prepare changes and open a pull request. | No edit, commit or push happens implicitly. The developer can reject a change and keep their own work. |

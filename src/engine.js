@@ -4,7 +4,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const os = require("node:os");
 const { spawn } = require("node:child_process");
-const { inventory } = require("./project");
+const { inventory, scope } = require("./project");
 
 // Use a known local build, never a repo-provided binary, npx download or shell command.
 async function installations() {
@@ -60,6 +60,22 @@ async function nodeBinary() {
 const allow = new Set(["opscrew_app_list", "opscrew_env_list", "opscrew_runner_host_list"]);
 // Stdio MCP, one outstanding request. No logging of tool responses or child output.
 async function readOpsCrew(file, projectDir, node, launch = spawn) {
+  return withMcp(file, projectDir, node, launch, (call) =>
+    inventory(projectDir, (name, args) => {
+      if (!allow.has(name)) throw Error();
+      return call(name, args);
+    }),
+  );
+}
+
+async function interviewQuestions(file, projectDir, node, app, launch = spawn) {
+  scope(app, "prod");
+  return withMcp(file, projectDir, node, launch, (call) =>
+    call("opscrew_interview_questions", { projectDir, app }),
+  );
+}
+
+async function withMcp(file, projectDir, node, launch, read) {
   if (
     !path.isAbsolute(file) ||
     path.basename(file) !== "opscrew.js" ||
@@ -74,7 +90,7 @@ async function readOpsCrew(file, projectDir, node, launch = spawn) {
     stdio: ["pipe", "pipe", "ignore"],
   });
   const error = new Error(
-    "OpsCrew did not return a valid inventory. Check the local build and selected project.",
+    "OpsCrew could not load the requested data. Check the local build and selected app.",
   );
   let failed = false;
   let pending;
@@ -124,8 +140,7 @@ async function readOpsCrew(file, projectDir, node, launch = spawn) {
     });
     if (init.serverInfo?.name !== "opscrew") throw error;
     send({ method: "notifications/initialized" });
-    return await inventory(projectDir, async (name, args) => {
-      if (!allow.has(name)) throw error;
+    return await read(async (name, args) => {
       const tool = await request("tools/call", { name, arguments: args });
       if (tool.isError || !tool.structuredContent) throw error;
       return tool.structuredContent;
@@ -139,4 +154,4 @@ async function readOpsCrew(file, projectDir, node, launch = spawn) {
   }
 }
 
-module.exports = { installations, nodeBinary, readOpsCrew, childEnv };
+module.exports = { installations, nodeBinary, readOpsCrew, interviewQuestions, childEnv };
