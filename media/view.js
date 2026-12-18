@@ -389,19 +389,20 @@ function render() {
   if (data.sample)
     bottom.append(el("p", "caption", "Sample data only. No commands run in this preview."));
   else {
-    bottom.append(
-      button(
-        data.configured ? "Change OpsCrew build" : "Choose OpsCrew build",
-        "engine",
-        "text",
-        "cube",
-      ),
-    );
+    if (!data.configured)
+      bottom.append(
+        el(
+          "p",
+          "caption",
+          "To run checks or load inventory, install the OpsCrew CLI manually and select it once.",
+        ),
+        button("Installation guide", "guide", "text", "book"),
+        button("Select installed CLI", "engine", "text", "cube"),
+      );
     if (data.folderSaved)
       bottom.append(button("Remove from recent projects", "forget", "text", "close"));
-    bottom.append(button("View sample", "demo", "text", "play"));
   }
-  mount.append(bottom);
+  if (bottom.childElementCount) mount.append(bottom);
   if (focused && focused !== "OpsCrew projects") {
     [...mount.querySelectorAll("[aria-label]")]
       .find((e) => e.getAttribute("aria-label") === focused)

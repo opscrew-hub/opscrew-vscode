@@ -7,8 +7,24 @@ const { spawn } = require("node:child_process");
 const { inventory, scope } = require("./project");
 
 // Use a known local build, never a repo-provided binary, npx download or shell command.
-async function installations() {
-  const root = path.join(os.homedir(), ".opscrew", "local-plugins");
+function npmRoots(platform = process.platform, env = process.env, home = os.homedir()) {
+  const roots =
+    platform === "win32"
+      ? [
+          env.APPDATA && path.join(env.APPDATA, "npm", "node_modules"),
+          env.ProgramFiles && path.join(env.ProgramFiles, "nodejs", "node_modules"),
+        ]
+      : [
+          "/usr/local/lib/node_modules",
+          "/usr/lib/node_modules",
+          "/opt/homebrew/lib/node_modules",
+          path.join(home, ".local", "lib", "node_modules"),
+        ];
+  return roots.filter((dir) => dir && path.isAbsolute(dir) && !/^[\\/]{2}/.test(dir));
+}
+
+async function installations(home = os.homedir(), npm = npmRoots()) {
+  const root = path.join(home, ".opscrew", "local-plugins");
   const names = await fs.readdir(root).catch(() => []);
   const entries = [];
   for (const name of names.filter((n) => /^snapshot-[a-f0-9]+$/.test(n))) {
@@ -16,7 +32,13 @@ async function installations() {
     const stats = await fs.stat(file).catch(() => null);
     if (stats?.isFile()) entries.push({ label: name, detail: file, modified: stats.mtimeMs });
   }
-  return entries.sort((a, b) => b.modified - a.modified);
+  const installed = [];
+  for (const dir of new Set(npm)) {
+    const file = path.join(dir, "opscrew", "dist", "opscrew.js");
+    if ((await fs.stat(file).catch(() => null))?.isFile())
+      installed.push({ label: "OpsCrew (npm)", detail: file });
+  }
+  return [...installed, ...entries.sort((a, b) => b.modified - a.modified)];
 }
 
 function childEnv(env) {
@@ -178,6 +200,7 @@ module.exports = {
   designOptions,
   selectDesign,
   installations,
+  npmRoots,
   nodeBinary,
   readOpsCrew,
   interviewQuestions,

@@ -138,9 +138,10 @@ test("webview is limited to bundled assets and nonce scripts", () => {
   assert.match(html, /nonce-[a-f0-9]{36}/);
   assert.doesNotMatch(html, /unsafe-inline|unsafe-eval|https:/);
 });
-async function panel(t) {
+async function panel(t, configured = true) {
   const root = await fixture(t);
   const memory = new Map([["opscrew.build", path.join(root, "opscrew.js")]]);
+  if (!configured) memory.clear();
   await write(root, "opscrew.js");
   const evt = () => ({ dispose() {} });
   const log = { states: [], terminals: [], commands: [], dialogs: 0, errors: [] };
@@ -432,4 +433,30 @@ test("local checks use fixed targets, report progress and block duplicate reques
   await request("scan");
   assert.equal(action.mock.callCount(), 1);
   assert.equal(log.states.at(-1).checkResult, undefined);
+});
+
+test("fresh profile offers a manual setup guide without running or installing a CLI", async (t) => {
+  const { api, c, log } = await panel(t, false);
+  assert.equal(log.states.at(-1).configured, false);
+  const opened = [];
+  api.commands.executeCommand = async (...args) => opened.push(args);
+  api.window.showQuickPick = async (items) => items.find((item) => item.guide);
+  await c.handle({ type: "engine" });
+  assert.equal(opened[0][0], "markdown.showPreview");
+  assert.equal(log.states.at(-1).configured, false);
+  assert.deepEqual(log.terminals, []);
+  assert.deepEqual(log.errors, []);
+});
+test("manual npm install is discoverable but must be selected explicitly", async (t) => {
+  const { api, c, log, root } = await panel(t, false);
+  const cli = path.join(root, "npm", "node_modules", "opscrew", "dist", "opscrew.js");
+  await write(root, "npm/node_modules/opscrew/dist/opscrew.js");
+  assert.equal((await engine.installations(root, [])).length, 0);
+  const candidates = await engine.installations(root, [path.join(root, "npm", "node_modules")]);
+  assert.deepEqual(candidates, [{ label: "OpsCrew (npm)", detail: cli }]);
+  api.window.showQuickPick = async () => candidates[0];
+  await c.handle({ type: "engine" });
+  assert.equal(log.states.at(-1).configured, true);
+  assert.deepEqual(log.terminals, []);
+  assert.ok(!JSON.stringify(log.states).includes(cli));
 });

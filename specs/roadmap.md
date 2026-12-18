@@ -6,6 +6,10 @@ A developer can select an app, answer deployment questions, compare options, and
 **Starting point · 0.1.0**  
 The sidebar already switches projects, apps and environments, reads local inventory and opens reports. Scan, analysis, interview and design still run in terminals. A checkmark means a file exists. It says nothing about whether the latest command passed or whether a deployed service is healthy.
 
+## Distribution
+
+The 0.4.1 preview supports a [manual CLI installation](../docs/SETUP.md). Keep onboarding available before CLI selection. The first candidate for bundling is OpsCrew **0.2.18**, once released and verified. Follow the [marketplace release plan](../docs/PUBLISHING.md) for the Visual Studio Marketplace, Open VSX and GitHub Releases.
+
 ## Delivery order
 
 | Order | User journey | What moves into the GUI | Ready to ship when |

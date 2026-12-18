@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1 · Preview
+
+- Find common npm installations and open manual setup instructions from the CLI picker. The CLI stays a separate install.
+- Keep the sample on the welcome screen and in the Command Palette. Change an existing CLI selection from the palette.
+
 ## 0.4.0 · Preview
 
 - Run the offline repository scan and model-free app analysis directly from the sidebar.

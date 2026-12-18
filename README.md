@@ -14,7 +14,7 @@ Open the OpsCrew sidebar to see what a project already has, which step comes nex
 
 1. In desktop VS Code 1.96 or later, run **Extensions: Install from VSIX...** and choose the downloaded file.
 2. Open **OpsCrew** in the Activity Bar, or run **OpsCrew: Open Project Dashboard**.
-3. Choose **Explore a sample project** in an empty window, or **View sample** from an open project. Choose **Try interview** to practice selecting a provider, setting a budget and editing your answers before review. No CLI or credentials are needed for the sample.
+3. Choose **Explore a sample project** in an empty window, or **OpsCrew: Explore Sample Project** in the Command Palette from an open project. Choose **Try interview** to practice selecting a provider, setting a budget and editing your answers before review. No CLI or credentials are needed for the sample.
 4. Choose **Exit sample** and select a trusted local repository. Pick an app and environment if the project has several.
 
 ## What the sidebar does
@@ -29,13 +29,15 @@ The sidebar focuses on planning. A checkmark means a file is present. A recorded
 
 ## Local integration
 
-The dashboard can inspect project files without a CLI. For inventory and interactive steps, install Node.js 22.9 or newer and select a trusted OpsCrew build. The extension discovers local plugin snapshots and also accepts the installed CLI's `dist/opscrew.js`. It never downloads a CLI on startup.
+You can inspect files and explore the sample immediately. For live inventory and workflow steps, install Node.js 22.9 or newer in a standard location, then run `npm install -g opscrew` and `opscrew --version` in a terminal. In a trusted local window, run **OpsCrew: Select CLI Installation** and choose **OpsCrew (npm)** or a trusted local installation. If the list is empty, [locate the entry point manually](docs/SETUP.md). The extension includes no CLI and never installs one at startup.
 
 Inventory runs the selected OpsCrew MCP server over local stdio and requests only the app, environment and runner lists. The sidebar can also request questions for the selected app. For standard cloud setups, review and save shared requirements in the sidebar. Terminal actions show the working directory, installation, arguments and expected effects before launching. Interactive steps can use external services depending on your choices. See the [setup guide](docs/SETUP.md) for the boundaries.
 
 ## Roadmap
 
 The [CLI-to-GUI roadmap](specs/roadmap.md) starts with a [guided requirements interview](specs/001-gui-interview/spec.md). The sidebar now supports the cloud interview and [design comparison](specs/002-design-comparison/spec.md). Existing servers, Portainer, hosting accounts and apps with additional component questions still use the terminal.
+
+See the [marketplace release plan](docs/PUBLISHING.md) for release channels and verification.
 
 ## Development
 

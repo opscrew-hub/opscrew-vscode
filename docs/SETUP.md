@@ -6,23 +6,34 @@ Download the VSIX from [GitHub Releases](https://github.com/opscrew-hub/opscrew-
 
 Select the cube icon in the Activity Bar. You can also run **OpsCrew: Open Project Dashboard**. The sidebar is intended for a trusted, local checkout. WSL, SSH, VPN software and a server desktop are unnecessary.
 
+## Install the CLI manually
+
+Skip this step if you only want to inspect files or try the sample. This preview ships separately from the OpsCrew CLI. Opening the sidebar never installs software.
+
+1. Install [Node.js](https://nodejs.org/) 22.9 or newer with npm. Use the standard installer location. On Windows, open a fresh terminal after installation.
+2. If you already have OpsCrew, check its version first. Otherwise run the install command below. Use npm.cmd instead of npm in PowerShell if script execution is restricted.
+
+    ```sh
+    node --version
+    npm install -g opscrew
+    opscrew --version
+    ```
+
+3. In a trusted local project, click **Select installed CLI** or run **OpsCrew: Select CLI Installation** in the Command Palette. Review the full path and choose **OpsCrew (npm)**. The extension remembers this selection on your computer. Use the same command to switch installations later.
+4. If you use a custom npm prefix, run `npm root -g`. Select **Browse for a trusted dist/opscrew.js file…** and open `opscrew/dist/opscrew.js` under that directory. On Windows a common path is `%APPDATA%\npm\node_modules\opscrew\dist\opscrew.js`. Select the JavaScript entry point, not the command wrapper.
+5. Run **OpsCrew: Load OpsCrew Inventory**. An undeployed project may have no saved environments or plans. You can still start with an offline scan.
+
+Developers can select a trusted plugin snapshot or a built CLI under `packages/cli/dist/opscrew.js`. Never select a script from an unfamiliar checkout. A chat client, model API key and cloud credentials are unnecessary for offline scans, deterministic analysis and local inventory.
+
 ## Try the sample safely
 
-From the empty view, choose **Explore a sample project**. An existing project shows **View sample** at the bottom. The sample contains two environments and a runner. Select **Inventory**, then **Workflow → Try interview**. Enter a budget, choose a provider, and finish the sample. Select any row in the review to edit it. No files are written, commands run or credentials requested. Choose **Exit sample** to return.
+From the empty view, choose **Explore a sample project**. An existing project shows the same walkthrough under **OpsCrew: Explore Sample Project** in the Command Palette. The sample contains two environments and a runner. Select **Inventory**, then **Workflow → Try interview**. Enter a budget, choose a provider, and finish the sample. Select any row in the review to edit it. No files are written, commands run or credentials requested. Choose **Exit sample** to return.
 
 ## Select a local project
 
 The project picker includes local folders open in VS Code. Use the plus icon to add a different repository without changing your editor. The extension remembers up to 30 selected folder paths in this VS Code profile. Removing a recent project leaves its files intact. An open workspace folder remains listed until you close it.
 
 Select the repository root that contains `opscrew/`. For an uninitialized project, start with its root folder. The app picker distinguishes the main app from entries under `opscrew/apps/`. The environment selector follows production files and the corresponding `environments/<name>/` directories. A project with no plans can still start at the first step.
-
-## Choose a local OpsCrew build
-
-Install Node.js 22.9 or later in its standard system location. Use **Choose OpsCrew build**. The extension looks for local plugin installations under `~/.opscrew/local-plugins/snapshot-*/runtime/dist/opscrew.js`. If yours is elsewhere, select the trusted CLI file named `opscrew.js` inside its `dist` folder.
-
-On Windows with a developer checkout, this can be `D:\opscrew\packages\cli\dist\opscrew.js` after building OpsCrew. Select a packaged build or an installed local snapshot you trust. Never select a script supplied by an unfamiliar project. Selecting a build records the local path. You can change it from the sidebar.
-
-The extension uses a separate local Node process for OpsCrew. It does not require a chat client, model API key or cloud credentials for the preview, offline scan, deterministic analysis or local inventory.
 
 ## Work through a project
 

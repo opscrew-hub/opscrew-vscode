@@ -154,10 +154,18 @@ function controller(vscode, context) {
       return saved;
     const candidates = await engine.installations();
     const pick = await ui.showQuickPick(
-      [...candidates, { label: "Choose a trusted dist/opscrew.js file…" }],
-      { title: "OpsCrew · local installation", matchOnDetail: true },
+      [
+        ...candidates,
+        { label: "Browse for a trusted dist/opscrew.js file…" },
+        { label: "How to install OpsCrew", guide: true },
+      ],
+      { title: "OpsCrew · select a trusted CLI installation", matchOnDetail: true },
     );
     if (!pick) return;
+    if (pick.guide) {
+      await guide();
+      return;
+    }
     let file = pick.detail;
     if (!file) {
       const [item] =
@@ -172,6 +180,7 @@ function controller(vscode, context) {
     if (!validRoot(real) || path.basename(real) !== "opscrew.js")
       throw Error("Invalid OpsCrew entry point.");
     await store.update(buildKey, real);
+    if (force) note = "CLI selected. You can change it with OpsCrew: Select CLI Installation.";
     return real;
   }
   async function loadInventory() {
@@ -655,6 +664,7 @@ function controller(vscode, context) {
             "env",
             "select",
             "exitDemo",
+            "demo",
             "run",
             "engine",
             "inventory",
@@ -679,6 +689,7 @@ function controller(vscode, context) {
             "env",
             "select",
             "exitDemo",
+            "demo",
             "run",
             "engine",
             "inventory",
@@ -828,7 +839,7 @@ function controller(vscode, context) {
       void handle({ type: "refresh" });
     }),
   );
-  for (const id of ["open", "refresh", "engine", "inventory", "add", "guide"]) {
+  for (const id of ["open", "refresh", "engine", "inventory", "add", "guide", "demo"]) {
     subs.push(
       vscode.commands.registerCommand("opscrew." + id, async () => {
         if (id === "guide") return guide();
