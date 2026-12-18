@@ -8,7 +8,7 @@ The sidebar already switches projects, apps and environments, reads local invent
 
 ## Distribution
 
-The 0.7.0 preview supports a [manual CLI installation](../docs/SETUP.md). Keep onboarding available before CLI selection. The first candidate for bundling is OpsCrew **0.2.18**, once released and verified. Follow the [marketplace release plan](../docs/PUBLISHING.md) for the Visual Studio Marketplace, Open VSX and GitHub Releases.
+The 0.8.0 preview supports a [manual CLI installation](../docs/SETUP.md). Keep onboarding available before CLI selection. The first candidate for bundling is OpsCrew **0.2.18**, once released and verified. Follow the [marketplace release plan](../docs/PUBLISHING.md) for the Visual Studio Marketplace, Open VSX and GitHub Releases.
 
 ## Delivery order
 
@@ -19,7 +19,7 @@ The 0.7.0 preview supports a [manual CLI installation](../docs/SETUP.md). Keep o
 | [003](003-local-checks/spec.md) · Preview | Run and understand local checks | Show scan and analysis progress, missing scanners, findings, affected files, warnings and retry controls | Users can distinguish a failed run, an incomplete scan and a successful run with findings. A stale report never appears as a fresh result. |
 | [004](004-planned-files/spec.md) · Preview 0.6.0 | Review app changes | Inspect saved paths, reasons and statuses, with native diffs for prepared files. Separate actions prepare changes and open a pull request through OpsCrew. | No edit, commit or push happens implicitly. The developer can reject a change and keep their own work. |
 | [005](005-infra-review/spec.md) · Preview 0.7.0 (review) | Review and approve infrastructure | Show the app, environment, resource changes, estimated cost, policy results, destructive operations and the exact plan awaiting approval | Only a valid, explicit approval for that exact plan can begin execution. A changed plan requires a new review. |
-| 006 · Later | Follow deployment and recovery | Show progress, verification, logs with sensitive values removed and timestamps. Add guided rollback and restore as separately approved operations. | Users can distinguish last recorded state from fresh observations, recover after a disconnect, and see the consequences before acting. |
+| [006](006-deploy-progress/spec.md) · Preview 0.8.0 (progress) | Follow deployment and recovery | Show progress, verification, logs with sensitive values removed and timestamps. Add guided rollback and restore as separately approved operations. | Users can distinguish last recorded state from fresh observations, recover after a disconnect, and see the consequences before acting. |
 
 **First release boundary**  
 Start with 001 alone. It removes the first extended question-and-answer session and gives us a pattern to reuse for design choices. Keep the current terminal actions available until each replacement handles cancellation, errors and unsupported installations. Do not bundle deployment permissions into the interview release.

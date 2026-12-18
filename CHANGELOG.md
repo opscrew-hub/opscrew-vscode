@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.0 · Preview
+
+- Follow the deployment in the Workflow tab: the last recorded result, time and summary of preparing, provisioning, DNS, securing and verifying.
+- Check status, verify the deployment and show logs with secrets masked, each in a reviewed terminal for the selected app and environment.
+- Recorded history is labelled as such and never presented as a live check. A failed phase points to the logs and to the terminal's rollback and restore.
+
 ## 0.7.0 · Preview
 
 - Plan the infrastructure from the sidebar. OpsCrew runs `provision --plan-only` in a reviewed terminal and changes nothing.

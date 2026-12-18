@@ -699,3 +699,15 @@ summary svg:first-child,
 .infra .primary {
   margin-top: 6px;
 }
+.deployment .phases {
+  margin: 6px 0;
+  padding: 0;
+  list-style: none;
+}
+.deployment .phases li {
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line);
+}
+.deployment .phases p {
+  margin: 2px 0 0;
+}

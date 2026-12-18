@@ -10,6 +10,7 @@ const checks = require("./checks");
 const changes = require("./changes");
 const diffs = require("./diffs");
 const infra = require("./infra");
+const progress = require("./progress");
 const { isDeepStrictEqual } = require("node:util");
 
 const previewScheme = "opscrew-preview";
@@ -76,6 +77,35 @@ const sampleInfra = {
     },
   ],
 };
+
+const sampleRecord = {
+  invalid: false,
+  failed: undefined,
+  phases: [
+    {
+      id: "adapt",
+      title: "Prepare app",
+      status: "ok",
+      at: "2026-12-18T09:10:00.000Z",
+      summary: "committed 3f2a9c1 on opscrew/prepare-deploy",
+    },
+    {
+      id: "provision",
+      title: "Provision",
+      status: "ok",
+      at: "2026-12-18T09:42:00.000Z",
+      summary: "created 6 resources",
+    },
+    {
+      id: "verify",
+      title: "Verify",
+      status: "failed",
+      at: "2026-12-18T09:50:00.000Z",
+      summary: "health check returned 502 for /health",
+    },
+  ],
+};
+sampleRecord.failed = "verify";
 
 // Read-only Git access through VS Code's built-in Git extension. The extension
 // itself starts no Git process. Any failure means "no diffs", never an error.
@@ -156,7 +186,8 @@ function controller(vscode, context) {
     note = "",
     sample = false,
     pullRequest = false,
-    plans;
+    plans,
+    record;
   let revision = 0;
   let roots = [];
   const permitted = () => ws.isTrusted && !vscode.env.remoteName;
@@ -204,13 +235,20 @@ function controller(vscode, context) {
       loaded: !!model?.loaded,
       pullRequest: permitted() && !sample && pullRequest,
       infrastructure: permitted() ? infraSummary() : undefined,
+      deployment: !permitted()
+        ? undefined
+        : sample
+          ? files.some((f) => f.id === "design")
+            ? sampleRecord
+            : undefined
+          : record,
     };
     void view.webview.postMessage(state);
   };
   async function refresh(reset = true) {
     roots = projects();
     pullRequest = false;
-    plans = undefined;
+    plans = record = undefined;
     if (!permitted()) {
       root = model = undefined;
       files = [];
@@ -241,7 +279,10 @@ function controller(vscode, context) {
       "prod";
     files = await project.reports(root, app, env);
     pullRequest = await pullRequestReady();
-    if (files.some((f) => f.id === "design")) plans = await infra.read(root, app, env);
+    if (files.some((f) => f.id === "design")) {
+      plans = await infra.read(root, app, env);
+      record = await progress.read(root, app, env);
+    }
   }
   // What the card shows: the newest plan's summary, never addresses or messages.
   function infraSummary() {
@@ -557,6 +598,48 @@ function controller(vscode, context) {
       matchOnDescription: true,
       matchOnDetail: true,
     });
+  }
+  const liveTexts = {
+    liveStatus: [
+      "Check status",
+      "Shows each component and where a move stands. May contact your servers or provider with the credentials in your terminal. Changes nothing.",
+    ],
+    verify: [
+      "Verify deployment",
+      "Checks from outside that the app is up, healthy and secure, and records the result in OpsCrew's local state. Changes nothing in the deployment.",
+    ],
+    logs: [
+      "Show logs",
+      "Shows the app's latest log lines with secrets masked. Read-only.",
+    ],
+  };
+  async function liveCheck(kind) {
+    if (!root || sample || !model || !permitted() || !Object.hasOwn(liveTexts, kind)) return;
+    if (!files.some((f) => f.id === "design")) return;
+    if (!targetAvailable()) throw Error("Finish or close the active OpsCrew task for this project first.");
+    const snap = selections();
+    const file = await pickBuild();
+    if (!file || !still(snap)) return;
+    const node = await engine.nodeBinary();
+    const args = project.argumentsFor(kind, app, env);
+    const [title, effect] = liveTexts[kind];
+    const ok = await ui.showInformationMessage(
+      title + "?",
+      {
+        modal: true,
+        detail: [
+          root,
+          "App · " + app + "   /   Environment · " + env,
+          file,
+          "opscrew " + args.join(" "),
+          effect,
+        ].join("\n\n"),
+      },
+      "Open terminal",
+    );
+    if (ok !== "Open terminal" || !still(snap)) return;
+    if (!targetAvailable()) throw Error("Finish or close the active OpsCrew task for this project first.");
+    openTerminal(title, file, node, args);
   }
   async function planInfra() {
     if (!root || sample || !model || !permitted() || !files.some((f) => f.id === "design")) return;
@@ -1079,6 +1162,7 @@ function controller(vscode, context) {
         "pullRequest",
         "planInfra",
         "reviewInfra",
+        "liveCheck",
       ].includes(msg.type) &&
       msg.revision !== revision
     )
@@ -1242,6 +1326,9 @@ function controller(vscode, context) {
           break;
         case "planInfra":
           await planInfra();
+          break;
+        case "liveCheck":
+          await liveCheck(msg.value);
           break;
         case "reviewInfra":
           await reviewInfra();

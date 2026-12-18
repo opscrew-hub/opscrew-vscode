@@ -237,6 +237,48 @@ function workflow() {
   );
   mount.append(area);
   if (data.infrastructure) infrastructure(data.infrastructure);
+  if (data.deployment) deployment(data.deployment);
+}
+const phaseWords = { ok: "Completed", failed: "Failed", skipped: "Stopped or skipped" };
+function deployment(info) {
+  const area = el("section", "infra deployment");
+  area.append(
+    row(el("h2", "", "Deployment"), el("small", info.failed ? "alert" : "", info.failed ? "Needs attention" : "Last recorded")),
+  );
+  if (info.invalid)
+    area.append(el("p", "alert", "OpsCrew's local record could not be read. Check status in a terminal."));
+  else if (!info.phases.length)
+    area.append(el("p", "", "Nothing recorded yet. Prepare the app and provision it to start."));
+  const list = el("ol", "phases");
+  for (const p of info.phases) {
+    const item = el("li", p.status === "failed" ? "alert" : "");
+    item.append(
+      row(el("strong", "", p.title), el("small", "", phaseWords[p.status])),
+      el("small", "caption", new Date(p.at).toLocaleString()),
+    );
+    if (p.summary) item.append(el("p", "caption", p.summary));
+    list.append(item);
+  }
+  if (info.phases.length) area.append(list);
+  area.append(
+    el("p", "caption", "OpsCrew's record on this computer. It is not a live check."),
+  );
+  if (!data.sample) {
+    area.append(
+      button("Check status", () => send("liveCheck", { value: "liveStatus" }), info.failed ? "primary" : "text", "reload"),
+      button("Verify deployment", () => send("liveCheck", { value: "verify" }), "text", "check"),
+      button("Show logs", () => send("liveCheck", { value: "logs" }), "text", "file"),
+    );
+  }
+  if (info.failed)
+    area.append(
+      el(
+        "p",
+        "caption",
+        "To recover, read the logs first. Rolling back (opscrew rollback) and restoring data (opscrew restore) stay in the terminal, where OpsCrew shows the consequences and asks you to confirm.",
+      ),
+    );
+  mount.append(area);
 }
 const planStatus = {
   ready: "Ready for review",

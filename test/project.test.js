@@ -736,3 +736,42 @@ test("the sample shows an infrastructure plan without running anything", async (
   await c.handle({ type: "planInfra", revision: log.states.at(-1).revision });
   assert.deepEqual(log.terminals, []);
 });
+
+// Deployment progress: recorded history plus reviewed live checks.
+test("recorded deployment progress is labelled as history and checks are read-only", async (t) => {
+  const { log, api, root, c, send } = await planned(t);
+  await write(
+    root,
+    ".opscrew/state.json",
+    JSON.stringify({
+      schemaVersion: 1,
+      phases: { provision: { status: "failed", at: "2026-12-18T09:00:00.000Z", summary: "quota reached" } },
+    }),
+  );
+  await c.handle({ type: "refresh" });
+  const record = log.states.at(-1).deployment;
+  assert.equal(record.failed, "provision");
+  assert.equal(record.phases[0].summary, "quota reached");
+  const asked = [];
+  api.window.showInformationMessage = async (m, o) => {
+    asked.push(o.detail);
+    return "Open terminal";
+  };
+  await send("liveCheck");
+  await c.handle({ type: "liveCheck", value: "__proto__", revision: log.states.at(-1).revision });
+  await c.handle({ type: "liveCheck", value: "destroy", revision: log.states.at(-1).revision });
+  assert.equal(asked.length, 0);
+  await c.handle({ type: "liveCheck", value: "logs", revision: log.states.at(-1).revision });
+  assert.deepEqual(log.terminals[0].shellArgs.slice(1), ["logs", "--app", ".", "--env", "prod"]);
+  assert.match(asked[0], /Read-only/);
+  assert.deepEqual(log.errors, []);
+});
+test("the sample shows a recorded failure and runs no live check", async (t) => {
+  const { log, c } = await panel(t);
+  await c.handle({ type: "demo" });
+  await c.handle({ type: "preview" });
+  await c.handle({ type: "preview" });
+  assert.equal(log.states.at(-1).deployment.failed, "verify");
+  await c.handle({ type: "liveCheck", value: "verify", revision: log.states.at(-1).revision });
+  assert.deepEqual(log.terminals, []);
+});

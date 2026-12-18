@@ -206,6 +206,13 @@ function argumentsFor(action, app, environment) {
     // Plans and runs the policy checks only. Never --approve, --confirm or --yes.
     case "planInfra":
       return ["provision", ...which, "--env", environment, "--plan-only"];
+    // Fresh observations of a deployment. Read-only in the deployment.
+    case "liveStatus":
+      return ["status", ...which, "--env", environment];
+    case "verify":
+      return ["verify", ...which, "--env", environment];
+    case "logs":
+      return ["logs", ...which, "--env", environment];
     default:
       throw Error("Unsupported workflow action.");
   }

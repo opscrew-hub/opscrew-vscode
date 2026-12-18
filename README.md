@@ -23,7 +23,7 @@ Under **Project files**, choose **Review planned files** below a saved deploymen
 
 | View | What you can do |
 | --- | --- |
-| Workflow | Run an offline scan, see which checks were skipped, analyze the app without a model, answer the interview, compare designs, review the plan and plan the infrastructure without changing it. |
+| Workflow | Run an offline scan, see which checks were skipped, analyze the app without a model, answer the interview, compare designs, review the plan, plan the infrastructure without changing it, and follow the recorded deployment with live status, verify and log checks. |
 | Inventory | Browse apps and environments. Load local OpsCrew records for deployment targets, sources, runners and recorded deployment state. |
 | Files | Open reports and plans in the editor. Review planned file diffs, prepare changes and open the pull request. Repeat completed steps after reviewing the proposed command. |
 

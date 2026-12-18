@@ -89,6 +89,14 @@ The card then shows the newest saved plan for the selected app and environment: 
 
 Applying is not available in the sidebar. Run OpsCrew in your terminal, which shows the plan and asks you to approve its exact hash. The sidebar reads only the summary fields of saved plans and never shows the full plan data.
 
+## Follow the deployment
+
+The **Deployment** card in the **Workflow** tab shows OpsCrew's local record for the selected app and environment: the last result of **Prepare app**, **Provision**, **DNS**, **Secure** and **Verify**, when it was recorded and OpsCrew's summary. It is history from this computer, not a live check. A run that stopped, for example after a disconnect, keeps its last recorded result until OpsCrew runs that step again.
+
+For a fresh observation, choose **Check status** (`opscrew status`), **Verify deployment** (`opscrew verify`) or **Show logs** (`opscrew logs`, secrets masked). Each opens a terminal after you review the command. They may contact your servers or provider with the credentials in that terminal and change nothing in the deployment. Verify records its result locally.
+
+When a phase failed, start with the logs. Rolling back (`opscrew rollback`) and restoring data (`opscrew restore`) stay in your terminal, where OpsCrew shows the consequences and asks you to confirm.
+
 ## Understand the inventory
 
 Choose **Inventory → Load inventory**. The dialog identifies the local project and the selected OpsCrew installation. Accept only if you trust both. The extension starts the local MCP process and allows three read-only requests.
