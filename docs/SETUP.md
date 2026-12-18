@@ -41,7 +41,7 @@ Select the repository root that contains `opscrew/`. For an uninitialized projec
 2. **Analyze app** runs `opscrew analyze --no-ai` for the selected app. Inspect the generated architecture files and correct any assumptions about the start command or services.
 3. **Set requirements → Start interview** opens a sidebar questionnaire for a supported cloud app. Check the installation, folder and app before allowing OpsCrew to load questions. Choose **Interview in terminal** for other targets, server credentials, certificate decisions or additional component questions.
 4. **Design deployment → Compare options** shows monthly cost, source, budget fit and server resources for each cloud option. Expand **Cost and trade-offs** for the breakdown. Choose **Review and save** and confirm the selected app, environment and destination. OpsCrew writes a plan and stops. Use **Design in terminal** for other targets.
-5. **Review plan** opens the existing plan in VS Code. Check service configuration, storage, security, estimated cost and the requested changes. Continue with the normal OpsCrew workflow for adaptation and approval if you want to deploy.
+5. **Review plan** opens the existing plan in VS Code. Check service configuration, storage, security, estimated cost and the requested changes. Use **Review planned files** to check the app changes, then **Prepare changes** when you are ready. Infrastructure approval stays in the OpsCrew terminal flow.
 
 For the first two steps the sidebar shows the running action. A scan with skipped scanners has limited coverage. Use **Open report** for the detail or **Run again** for a fresh check. A checkmark means the report exists. A failed run or an unchanged file cannot confirm a new result. For raw diagnostics use **Run in terminal** or the matching entry in **Files**. The built-in checks pass no model keys or provider credentials from your shell.
 
@@ -64,6 +64,18 @@ Use **Workflow → Compare options** after saving requirements, or **Files → C
 Published estimates can be out of date. The sidebar does not pass provider tokens from the shell to OpsCrew. Check the date and VAT display. Missing prices disable selection. Review third-party costs separately. A recommendation does not select a plan.
 
 The confirmation identifies the file to create or update. If the quote, requirements or plan changes before the final check, reload the comparison. If a save cannot be confirmed, inspect Files before retrying. Use **Review plan** to open the resulting YAML. No infrastructure is applied.
+
+## Review and prepare app changes
+
+Under **Files**, choose **Review planned files** below the deployment plan. The list shows each file the plan names, with its status, kind and reason, and whether Git has a change for it.
+
+- **New file** or **changed** opens VS Code's diff editor. On a branch, the comparison is with the merge base of the default branch (`origin/HEAD`, otherwise `main`). On the default branch it is with the last commit, so uncommitted preparation still shows.
+- **No diff** means OpsCrew has not prepared that file yet, or it already matches. Selecting it opens its entry in the plan. The file button on every item opens the plan entry too.
+- Diffs use VS Code's built-in Git extension. If it is disabled or the project is not a Git repository, every item opens its plan entry.
+
+**Prepare changes** runs `opscrew adapt --no-push` in a terminal after you review the command. Your working tree must be clean. OpsCrew creates a branch such as `opscrew/prepare-deploy`, writes the files and asks before committing. **Templates only** adds `--no-ai` and calls no model. **Templates and Code-change agent** uses your configured model for the remaining changes. It can edit other files and costs up to USD 3 by default.
+
+**Open pull request** appears only on OpsCrew's prepared branch while its commit is not yet pushed. It runs `opscrew adapt --no-ai`, which pushes the commit and opens the pull request, asking before each step. To reject a change, decline the commit in the terminal or discard it in Source Control. The sidebar never commits, pushes or discards anything itself.
 
 ## Understand the inventory
 

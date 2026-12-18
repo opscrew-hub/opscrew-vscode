@@ -18,6 +18,9 @@ const glyph = {
   down: "m6 9 6 6 6-6",
   cube: "m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10",
   close: "m6 6 12 12M6 18 18 6",
+  diff: "M6 3h8l4 4v14H6zM9 10h6m-3-3v6m-3 5h6",
+  "pull-request":
+    "M6 3a2 2 0 1 0 0 4 2 2 0 1 0 0-4M6 7v10m0 0a2 2 0 1 0 0 4 2 2 0 1 0 0-4M18 21a2 2 0 1 0 0-4 2 2 0 1 0 0 4m0-4V9a3 3 0 0 0-3-3h-4m2-2-2 2 2 2",
 };
 function el(tag, cls, text) {
   const node = document.createElement(tag);
@@ -307,8 +310,12 @@ function files() {
     b.disabled = data.sample || data.busy;
     b.append(el("small", "", f.file));
     area.append(b);
-    if (!data.sample && f.id === "design")
-      area.append(button("Review planned files", "plannedFiles", "text", "file"));
+    if (f.id === "design") {
+      area.append(button("Review planned files", "plannedFiles", "text", "diff"));
+      if (!data.sample) area.append(button("Prepare changes", "prepareChanges", "text", "play"));
+      if (data.pullRequest)
+        area.append(button("Open pull request", "pullRequest", "text", "pull-request"));
+    }
   }
   if (!data.sample) {
     const rerun = data.steps.filter((s) => s.state === "done");

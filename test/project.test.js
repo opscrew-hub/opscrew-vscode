@@ -144,12 +144,16 @@ async function panel(t, configured = true) {
   if (!configured) memory.clear();
   await write(root, "opscrew.js");
   const evt = () => ({ dispose() {} });
-  const log = { states: [], terminals: [], commands: [], dialogs: 0, errors: [] };
+  const log = { states: [], terminals: [], commands: [], dialogs: 0, errors: [], providers: {} };
   const api = {
     workspace: {
       isTrusted: true,
       workspaceFolders: [{ uri: { scheme: "file", fsPath: root } }],
       onDidChangeWorkspaceFolders: evt,
+      registerTextDocumentContentProvider: (scheme, provider) => {
+        log.providers[scheme] = provider;
+        return evt();
+      },
     },
     window: {
       registerWebviewViewProvider: evt,
@@ -459,4 +463,207 @@ test("manual npm install is discoverable but must be selected explicitly", async
   assert.equal(log.states.at(-1).configured, true);
   assert.deepEqual(log.terminals, []);
   assert.ok(!JSON.stringify(log.states).includes(cli));
+});
+
+// Planned files: diffs through a fake Git extension, and the separate adapt actions.
+const planText =
+  "codeChanges:\n  - id: one\n    path: Dockerfile\n    kind: dockerfile\n    status: applied\n    reason: Build it.\n  - id: two\n    path: src/api.ts\n    kind: health-endpoint\n    status: pending\n    reason: Add a route.\n";
+function fakeGit(root, { name = "opscrew/prepare-deploy", subject, upstream, ahead = 0 } = {}) {
+  const file = (rel) => ({ fsPath: path.join(root, ...rel.split("/")) });
+  const repo = {
+    state: {
+      HEAD: { name, commit: "a".repeat(40), upstream, ahead },
+      indexChanges: [],
+      workingTreeChanges: [{ uri: file("Dockerfile"), status: 7 }],
+      untrackedChanges: [],
+    },
+    status: async () => {},
+    getMergeBase: async () => undefined,
+    diffBetween: async () => [],
+    getCommit: async () => ({ message: (subject ?? "chore(opscrew): prepare app for deployment") + "\n\nbody" }),
+  };
+  const api = {
+    getRepository: () => repo,
+    toGitUri: (uri, ref) => ({ git: uri.fsPath ?? uri, ref }),
+  };
+  return { getExtension: () => ({ isActive: true, exports: { enabled: true, getAPI: () => api } }) };
+}
+async function planned(t, gitOptions) {
+  const setup = await panel(t);
+  const { api, root, c, log } = setup;
+  await write(root, "opscrew/plan.yaml", planText);
+  await write(root, "Dockerfile", "FROM node");
+  if (gitOptions !== false) api.extensions = fakeGit(root, gitOptions);
+  api.ThemeIcon = class {
+    constructor(id) {
+      this.id = id;
+    }
+  };
+  api.Uri.from = (parts) => ({ ...parts });
+  api.Range = class {};
+  api.workspace.openTextDocument = async () => ({
+    isDirty: false,
+    getText: () => planText,
+    positionAt: (n) => n,
+  });
+  log.opened = [];
+  log.executed = [];
+  api.window.showTextDocument = async (doc, options) => log.opened.push(options);
+  api.commands.executeCommand = async (...args) => log.executed.push(args);
+  setup.pick = (choose) => {
+    api.window.createQuickPick = () => {
+      const handlers = {};
+      const pick = {
+        selectedItems: [],
+        onDidAccept: (f) => (handlers.accept = f),
+        onDidTriggerItemButton: (f) => (handlers.button = f),
+        onDidHide: (f) => (handlers.hide = f),
+        dispose() {},
+        show() {
+          log.items = pick.items;
+          log.placeholder = pick.placeholder;
+          choose(pick, handlers);
+        },
+      };
+      return pick;
+    };
+  };
+  await c.handle({ type: "refresh" });
+  setup.send = (type) => c.handle({ type, revision: log.states.at(-1).revision });
+  return setup;
+}
+test("planned files open a native diff only for a path Git reports as changed", async (t) => {
+  const { log, send, pick, root } = await planned(t, { name: "feature" });
+  pick((p, on) => {
+    p.selectedItems = [p.items[0]];
+    on.accept();
+  });
+  await send("plannedFiles");
+  assert.deepEqual(
+    log.items.map((i) => i.description),
+    ["applied · dockerfile · new file", "pending · health-endpoint · no diff"],
+  );
+  assert.match(log.placeholder, /the last commit/);
+  const [command, left, right, title] = log.executed[0];
+  assert.equal(command, "vscode.diff");
+  assert.equal(left.scheme, "opscrew-preview");
+  assert.equal(right, path.join(root, "Dockerfile"));
+  assert.equal(title, "Dockerfile · new file");
+  assert.equal(log.providers["opscrew-preview"].provideTextDocumentContent(left), "");
+  assert.deepEqual(log.terminals, []);
+  // A pending item with no change, or the item button, opens the plan entry.
+  pick((p, on) => {
+    p.selectedItems = [p.items[1]];
+    on.accept();
+  });
+  await send("plannedFiles");
+  pick((p, on) => on.button({ item: p.items[0] }));
+  await send("plannedFiles");
+  assert.equal(log.executed.length, 1);
+  assert.equal(log.opened.length, 2);
+});
+test("planned files fall back to plan entries without Git and never follow links", async (t) => {
+  const { log, send, pick } = await planned(t, false);
+  pick((p, on) => {
+    p.selectedItems = [p.items[0]];
+    on.accept();
+  });
+  await send("plannedFiles");
+  assert.match(log.placeholder, /Git extension/);
+  assert.equal(log.executed.length, 0);
+  assert.equal(log.opened.length, 1);
+  const linked = await planned(t);
+  // A hard link works on Windows without extra privileges and is refused like a symlink.
+  await fs.rm(path.join(linked.root, "Dockerfile"));
+  await write(linked.root, "other.txt");
+  await fs.link(path.join(linked.root, "other.txt"), path.join(linked.root, "Dockerfile"));
+  linked.pick((p, on) => {
+    p.selectedItems = [p.items[0]];
+    on.accept();
+  });
+  await linked.send("plannedFiles");
+  assert.equal(linked.log.executed.length, 0);
+  assert.match(linked.log.errors[0], /unavailable or linked/);
+});
+test("prepare changes is explicit and defaults to no model and no push", async (t) => {
+  const { log, api, send, root } = await planned(t);
+  let offered;
+  api.window.showQuickPick = async (items) => {
+    offered = items;
+    return undefined;
+  };
+  await send("prepareChanges");
+  assert.equal(offered.length, 2);
+  assert.equal(log.terminals.length, 0);
+  api.window.showQuickPick = async (items) => items[0];
+  api.window.showWarningMessage = async () => undefined;
+  await send("prepareChanges");
+  assert.equal(log.terminals.length, 0);
+  let detail;
+  api.window.showWarningMessage = async (m, o) => {
+    detail = o.detail;
+    return "Open terminal";
+  };
+  await send("prepareChanges");
+  assert.deepEqual(log.terminals[0].shellArgs, [
+    path.join(root, "opscrew.js"),
+    "adapt",
+    "--app",
+    ".",
+    "--env",
+    "prod",
+    "--no-push",
+    "--no-ai",
+  ]);
+  assert.match(detail, /No model is called/);
+  api.window.showQuickPick = async (items) => items[1];
+  await send("prepareChanges");
+  assert.equal(log.terminals.length, 1, "a second task for the same project is refused");
+});
+test("the pull request action needs OpsCrew's unpushed commit on its branch", async (t) => {
+  for (const options of [
+    false,
+    { name: "main" },
+    { subject: "fix: something else" },
+    { upstream: { name: "x" }, ahead: 0 },
+  ]) {
+    const { log, api, send } = await planned(t, options);
+    api.window.showWarningMessage = async () => "Open terminal";
+    assert.equal(log.states.at(-1).pullRequest, false);
+    await send("pullRequest");
+    assert.equal(log.terminals.length, 0);
+  }
+  const { log, api, send, root } = await planned(t, { upstream: { name: "x" }, ahead: 1 });
+  assert.equal(log.states.at(-1).pullRequest, true);
+  api.window.showWarningMessage = async () => "Open terminal";
+  await send("pullRequest");
+  assert.deepEqual(log.terminals[0].shellArgs, [
+    path.join(root, "opscrew.js"),
+    "adapt",
+    "--app",
+    ".",
+    "--env",
+    "prod",
+    "--no-ai",
+  ]);
+});
+test("the sample shows a planned diff without touching the project", async (t) => {
+  const { log, api, c, pick } = await planned(t);
+  await c.handle({ type: "demo" });
+  await c.handle({ type: "preview" });
+  await c.handle({ type: "preview" });
+  const revision = () => log.states.at(-1).revision;
+  pick((p, on) => {
+    p.selectedItems = [p.items[0]];
+    on.accept();
+  });
+  await c.handle({ type: "plannedFiles", revision: revision() });
+  const [, left, right] = log.executed[0];
+  assert.match(log.providers["opscrew-preview"].provideTextDocumentContent(right), /Sample only/);
+  assert.equal(left.path, "/empty/Dockerfile");
+  await c.handle({ type: "prepareChanges", revision: revision() });
+  api.window.showWarningMessage = async () => "Open terminal";
+  await c.handle({ type: "pullRequest", revision: revision() });
+  assert.deepEqual(log.terminals, []);
+  assert.equal(log.opened.length, 0);
 });

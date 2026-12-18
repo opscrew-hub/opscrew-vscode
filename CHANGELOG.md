@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0 · Preview
+
+- See a native VS Code diff for each planned file OpsCrew has prepared, compared with the default branch or the last commit. Files with no change open their plan entry.
+- Prepare changes with OpsCrew from the sidebar. Templates only is the default. The Code-change agent is a separate, labelled choice.
+- Open the pull request for OpsCrew's prepared commit. OpsCrew still asks before committing, pushing and opening it.
+- Try the planned-file diff in the sample.
+
 ## 0.5.0 · Preview
 
 - Review paths, reasons and status in the saved plan. Select an item to jump to its YAML entry.

@@ -8,7 +8,91 @@ const interview = require("./interview");
 const design = require("./design");
 const checks = require("./checks");
 const changes = require("./changes");
+const diffs = require("./diffs");
 const { isDeepStrictEqual } = require("node:util");
+
+const previewScheme = "opscrew-preview";
+const sampleChanges = [
+  {
+    label: "Dockerfile",
+    description: "applied · dockerfile",
+    detail: "Build the app in a container with a pinned runtime image.",
+    change: "A",
+  },
+  {
+    label: "src/server.ts",
+    description: "pending · health-endpoint",
+    detail: "Add a /health route so a deployment can check that the app started.",
+    change: undefined,
+  },
+];
+const sampleFiles = {
+  Dockerfile: [
+    "# Sample only. Nothing was written to your project.",
+    "FROM node:22-slim AS build",
+    "WORKDIR /app",
+    "COPY package*.json ./",
+    "RUN npm ci",
+    "COPY . .",
+    "RUN npm run build",
+    "",
+    "FROM node:22-slim",
+    "WORKDIR /app",
+    "COPY --from=build /app ./",
+    "USER node",
+    'CMD ["node", "dist/server.js"]',
+    "",
+  ].join("\n"),
+};
+
+// Read-only Git access through VS Code's built-in Git extension. The extension
+// itself starts no Git process. Any failure means "no diffs", never an error.
+async function gitFor(vscode, root, fresh) {
+  try {
+    const ext = vscode.extensions?.getExtension("vscode.git");
+    if (!ext) return;
+    const exported = ext.isActive ? ext.exports : await ext.activate();
+    if (!exported?.enabled) return;
+    const api = exported.getAPI(1);
+    const repo = api.getRepository(vscode.Uri.file(root));
+    if (!repo) return;
+    if (fresh) await repo.status();
+    const map = (list) => {
+      const result = new Map();
+      for (const change of list || []) {
+        const rel = path.relative(root, change.uri.fsPath);
+        if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) continue;
+        result.set(rel.split(path.sep).join("/"), diffs.code(change.status));
+      }
+      return result;
+    };
+    const head = repo.state.HEAD;
+    return {
+      api,
+      repo,
+      facade: {
+        head: { name: head?.name, commit: head?.commit },
+        mergeBase: (ref) => repo.getMergeBase("HEAD", ref),
+        committed: async (base) => map(await repo.diffBetween(base, "HEAD")),
+        async local() {
+          const index = map(repo.state.indexChanges);
+          const work = map([
+            ...(repo.state.workingTreeChanges || []),
+            ...(repo.state.untrackedChanges || []),
+          ]);
+          const result = new Map();
+          for (const key of new Set([...index.keys(), ...work.keys()])) {
+            const change = diffs.combine(index.get(key), work.get(key));
+            if (change) result.set(key, change);
+          }
+          return result;
+        },
+      },
+    };
+  } catch {
+    return;
+  }
+}
 
 const recentKey = "projects.v1",
   buildKey = "opscrew.build";
@@ -38,7 +122,8 @@ function controller(vscode, context) {
     files = [],
     busy = false,
     note = "",
-    sample = false;
+    sample = false,
+    pullRequest = false;
   let revision = 0;
   let roots = [];
   const permitted = () => ws.isTrusted && !vscode.env.remoteName;
@@ -84,11 +169,13 @@ function controller(vscode, context) {
       apps: model?.apps || [],
       runners: model?.runners || [],
       loaded: !!model?.loaded,
+      pullRequest: permitted() && !sample && pullRequest,
     };
     void view.webview.postMessage(state);
   };
   async function refresh(reset = true) {
     roots = projects();
+    pullRequest = false;
     if (!permitted()) {
       root = model = undefined;
       files = [];
@@ -118,6 +205,22 @@ function controller(vscode, context) {
       selected.environments[0]?.name ||
       "prod";
     files = await project.reports(root, app, env);
+    pullRequest = await pullRequestReady();
+  }
+  // Offer the pull request only on the app's OpsCrew branch whose last commit
+  // is OpsCrew's own and not yet on its upstream. Core checks again.
+  async function pullRequestReady() {
+    if (sample || !root || !files.some((f) => f.id === "design")) return false;
+    try {
+      const git = await gitFor(vscode, root, false);
+      const head = git?.repo.state.HEAD;
+      if (!head?.commit || !diffs.prepareBranch(head.name, app)) return false;
+      if (head.upstream && !(head.ahead > 0)) return false;
+      const commit = await git.repo.getCommit(head.commit);
+      return String(commit?.message).split("\n")[0].trim() === diffs.commitSubject;
+    } catch {
+      return false;
+    }
   }
   async function add() {
     const [picked] =
@@ -217,29 +320,188 @@ function controller(vscode, context) {
     if (!file) throw Error("Report changed or unavailable. Refresh the project.");
     await ui.showTextDocument(vscode.Uri.file(file), { preview: true });
   }
+  const preview = (kind, label) =>
+    vscode.Uri.from({ scheme: previewScheme, path: "/" + kind + "/" + label });
+  const icons = { A: "diff-added", M: "diff-modified", D: "diff-removed" };
+  const changeWords = { A: "new file", M: "changed", D: "removed" };
+  // A searchable list. Enter opens the diff when one exists; the item button
+  // always opens the plan entry instead.
+  function choosePlanned(title, placeholder, items) {
+    return new Promise((resolve) => {
+      const pick = ui.createQuickPick();
+      let done = false;
+      const finish = (value) => {
+        if (done) return;
+        done = true;
+        resolve(value);
+        pick.dispose();
+      };
+      Object.assign(pick, {
+        title,
+        placeholder,
+        matchOnDescription: true,
+        matchOnDetail: true,
+        items: items.map((item) => ({
+          label: "$(" + (icons[item.change] || "circle-outline") + ") " + item.label,
+          description:
+            item.description + " · " + (item.change ? changeWords[item.change] : "no diff"),
+          detail: item.detail,
+          buttons: [{ iconPath: new vscode.ThemeIcon("go-to-file"), tooltip: "Show plan entry" }],
+          planned: item,
+        })),
+      });
+      pick.onDidAccept(() => {
+        const [selected] = pick.selectedItems;
+        finish(selected && { item: selected.planned, entry: false });
+      });
+      pick.onDidTriggerItemButton((e) => finish({ item: e.item.planned, entry: true }));
+      pick.onDidHide(() => finish(undefined));
+      pick.show();
+    });
+  }
+  async function reviewSample() {
+    const picked = await choosePlanned(
+      "OpsCrew · Planned files · sample",
+      "Sample changes. Select the Dockerfile to see a diff. Nothing is read from your project.",
+      sampleChanges,
+    );
+    if (!picked || !sample) return;
+    if (picked.entry || !picked.item.change) {
+      note =
+        "Sample: " +
+        picked.item.label +
+        " is not prepared yet. In a project this opens its plan entry.";
+      return;
+    }
+    await vscode.commands.executeCommand(
+      "vscode.diff",
+      preview("empty", picked.item.label),
+      preview("sample", picked.item.label),
+      picked.item.label + " · sample new file",
+      { preview: true },
+    );
+  }
   async function reviewFiles() {
-    if (!root || sample || !permitted() || !files.some((f) => f.id === "design")) return;
+    if (!permitted() || !files.some((f) => f.id === "design")) return;
+    if (sample) return reviewSample();
+    if (!root) return;
+    const snap = selections();
     const snapshot = await changes.read(root, app, env);
     if (!snapshot.items.length) {
       note = "The saved plan lists no application file changes.";
       return;
     }
-    const picked = await ui.showQuickPick(snapshot.items, {
-      title: "OpsCrew · Planned files · " + app + " / " + env,
-      placeHolder: "Search paths, status or reason. Select to inspect the saved plan.",
-      matchOnDescription: true,
-      matchOnDetail: true,
-    });
-    if (!picked || !permitted()) return;
+    const git = await gitFor(vscode, root, true);
+    const compared = await diffs.compare(git?.facade, snapshot.items);
+    if (!still(snap)) return;
+    const picked = await choosePlanned(
+      "OpsCrew · Planned files · " + app + " / " + env,
+      compared.base
+        ? "Diffs compare with " +
+            compared.base.label +
+            ". Select a file. The file button shows its plan entry."
+        : compared.reason,
+      compared.items,
+    );
+    if (!picked || !still(snap)) return;
     const current = await project.safe(root, project.paths(app, env).design);
     const stale = "The plan changed. Save or refresh it and review again.";
     if (current !== snapshot.file) throw Error(stale);
     const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(current));
-    if (doc.isDirty || doc.getText() !== snapshot.text || !permitted()) throw Error(stale);
+    if (doc.isDirty || doc.getText() !== snapshot.text || !still(snap)) throw Error(stale);
+    const { item } = picked;
+    if (!picked.entry && item.change && item.change !== "D") {
+      // Only a path Git reports as changed, inside the project and free of
+      // links at every level, becomes an editor target.
+      const file = await project.safe(root, item.label);
+      if (!file)
+        throw Error(
+          item.label + " is unavailable or linked. Open its plan entry with the file button.",
+        );
+      const right = vscode.Uri.file(file);
+      const left =
+        item.change === "A" ? preview("empty", item.label) : git.api.toGitUri(right, compared.base.ref);
+      await vscode.commands.executeCommand(
+        "vscode.diff",
+        left,
+        right,
+        item.label + " · " + (item.change === "A" ? "new file" : "since " + compared.base.label),
+        { preview: true },
+      );
+      return;
+    }
+    if (!picked.entry)
+      note =
+        item.change === "D"
+          ? item.label + " was removed. Showing its plan entry."
+          : item.label + " has no change against " + (compared.base?.label || "Git") + ". Showing its plan entry.";
     await ui.showTextDocument(doc, {
       preview: true,
-      selection: new vscode.Range(doc.positionAt(picked.start), doc.positionAt(picked.end)),
+      selection: new vscode.Range(doc.positionAt(item.start), doc.positionAt(item.end)),
     });
+  }
+  const adaptTexts = {
+    prepare:
+      "Needs a clean working tree. Creates an OpsCrew branch (opscrew/prepare-deploy…), writes the planned files and updates the plan’s statuses. No model is called. OpsCrew asks before committing. Nothing is pushed.",
+    prepareAi:
+      "Needs a clean working tree. Creates an OpsCrew branch (opscrew/prepare-deploy…), writes the planned files and runs the Code-change agent with your configured model for the remaining changes. The agent can edit other files and can cost up to USD 3 by default. OpsCrew asks before committing. Nothing is pushed.",
+    pullRequest:
+      "Pushes OpsCrew’s commit on this branch and opens a pull request into the default branch. OpsCrew asks before pushing and again before opening the pull request. GitHub access comes from your environment or the GitHub CLI.",
+  };
+  async function adapt(kind) {
+    if (!root || sample || !model || !permitted() || !files.some((f) => f.id === "design")) return;
+    if (kind === "pullRequest" ? !pullRequest : kind !== "prepare") return;
+    if (!targetAvailable()) throw Error("Finish or close the active OpsCrew task for this project first.");
+    const snap = selections();
+    let action = kind;
+    if (kind === "prepare") {
+      const choice = await ui.showQuickPick(
+        [
+          {
+            label: "Templates only",
+            description: "No model",
+            detail:
+              "Write the Dockerfile, .dockerignore, .env.example and known framework edits. Remaining changes are listed for you.",
+            action: "prepare",
+          },
+          {
+            label: "Templates and Code-change agent",
+            description: "Uses your model · up to USD 3",
+            detail:
+              "Also ask your configured model to make the remaining changes. Review its edits before committing.",
+            action: "prepareAi",
+          },
+        ],
+        { title: "OpsCrew · Prepare changes · " + app + " / " + env },
+      );
+      if (!choice || !still(snap)) return;
+      action = choice.action;
+    }
+    const file = await pickBuild();
+    if (!file || !still(snap)) return;
+    const node = await engine.nodeBinary();
+    const args = project.argumentsFor(action, app, env);
+    const title = kind === "pullRequest" ? "Open pull request" : "Prepare changes";
+    const ok = await ui.showWarningMessage(
+      title + "?",
+      {
+        modal: true,
+        detail: [
+          root,
+          file,
+          "opscrew " + args.join(" "),
+          adaptTexts[action],
+          "Run only in a project you trust. The terminal will show the result.",
+        ].join("\n\n"),
+      },
+      "Open terminal",
+    );
+    if (ok !== "Open terminal" || !still(snap)) return;
+    if (kind === "pullRequest" && !(await pullRequestReady()))
+      throw Error("The branch changed. Refresh and check it before opening a pull request.");
+    if (!targetAvailable() || !still(snap))
+      throw Error("Finish or close the active OpsCrew task for this project first.");
+    openTerminal(title, file, node, args);
   }
   function guide() {
     return vscode.commands.executeCommand(
@@ -283,8 +545,11 @@ function controller(vscode, context) {
     if (!ok || !still(snap)) return;
     if ([...sessions.values()].includes(root))
       throw Error("Finish or close the active OpsCrew task for this project first.");
+    openTerminal(step.title, file, node, args);
+  }
+  function openTerminal(title, file, node, args) {
     const terminal = ui.createTerminal({
-      name: "OpsCrew · " + step.title,
+      name: "OpsCrew · " + title,
       cwd: vscode.Uri.file(root),
       shellPath: node,
       shellArgs: [file, ...args],
@@ -665,6 +930,8 @@ function controller(vscode, context) {
         "localCheck",
         "dismissResult",
         "plannedFiles",
+        "prepareChanges",
+        "pullRequest",
       ].includes(msg.type) &&
       msg.revision !== revision
     )
@@ -820,6 +1087,12 @@ function controller(vscode, context) {
         case "plannedFiles":
           await reviewFiles();
           break;
+        case "prepareChanges":
+          await adapt("prepare");
+          break;
+        case "pullRequest":
+          await adapt("pullRequest");
+          break;
         case "report":
           await openReport(msg.value);
           break;
@@ -858,6 +1131,14 @@ function controller(vscode, context) {
   subs.push(
     ui.registerWebviewViewProvider("opscrew.dashboard", provider, {
       webviewOptions: { retainContextWhenHidden: true },
+    }),
+    // Read-only documents for the left side of a new file's diff and for the
+    // sample. They never read the disk.
+    ws.registerTextDocumentContentProvider(previewScheme, {
+      provideTextDocumentContent(uri) {
+        const [, kind, ...rest] = uri.path.split("/");
+        return kind === "sample" ? sampleFiles[rest.join("/")] || "" : "";
+      },
     }),
     ui.onDidCloseTerminal((t) => {
       const folder = sessions.get(t);

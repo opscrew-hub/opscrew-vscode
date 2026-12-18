@@ -195,6 +195,14 @@ function argumentsFor(action, app, environment) {
       return ["interview", ...which];
     case "design":
       return ["design", ...which, "--env", environment];
+    // Adapt prepares changes on its own branch and asks before each commit,
+    // push and pull request. The pull request action never starts the model.
+    case "prepare":
+      return ["adapt", ...which, "--env", environment, "--no-push", "--no-ai"];
+    case "prepareAi":
+      return ["adapt", ...which, "--env", environment, "--no-push"];
+    case "pullRequest":
+      return ["adapt", ...which, "--env", environment, "--no-ai"];
     default:
       throw Error("Unsupported workflow action.");
   }
