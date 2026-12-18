@@ -17,6 +17,13 @@ A developer can see how far OpsCrew got for the selected app and environment, te
 - The three actions use the reviewed terminal pattern and add no flags beyond `--app` and `--env`.
 - The sample shows a recorded failure and recovery without running anything.
 
-## Later (needs a product and security decision)
+## 0.9.0: guided recovery
 
-Rollback and restore from the sidebar, each as a separately confirmed operation with its consequences shown first. Until decided, the card names `opscrew rollback` and `opscrew restore` for the terminal.
+Approved by the founder on 2026-12-18. "Recover…" appears once provisioning is recorded and offers, each with its own confirmation that states the consequences:
+
+- **List snapshots** · `opscrew snapshot list`, read-only.
+- **Test a restore** · `opscrew restore --drill`, a throwaway copy with no internet. OpsCrew asks for `<app>-drill` typed.
+- **Roll back the release** · `opscrew rollback`. OpsCrew shows the version and the database choice and asks.
+- **Restore data from a snapshot** · `opscrew restore <id>`. The ID is checked against OpsCrew's rule (letters and digits). OpsCrew copies the current data first and asks for the app's name typed.
+
+None passes `--confirm`, `--yes` or `--approve`.

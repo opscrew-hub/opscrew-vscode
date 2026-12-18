@@ -87,7 +87,7 @@ The card then shows the newest saved plan for the selected app and environment: 
 - **Superseded** means a newer plan of the same kind exists.
 - **Plan again** means the deployment plan changed after this plan was made.
 
-Applying is not available in the sidebar. Run OpsCrew in your terminal, which shows the plan and asks you to approve its exact hash. The sidebar reads only the summary fields of saved plans and never shows the full plan data.
+**Apply in terminal…** appears for the newest plan that is ready. The confirmation shows the full hash, what changes, failed policies and the exact command. The sidebar checks the saved plan again before and after you confirm and refuses if it changed. In the terminal, OpsCrew applies only the saved plan with that hash, shows it again and asks you to approve it. Deletes and replaces need the app's name typed. Applying changes real infrastructure and can cost money. The sidebar reads only the summary fields of saved plans and never shows the full plan data.
 
 ## Follow the deployment
 
@@ -95,7 +95,12 @@ The **Deployment** card in the **Workflow** tab shows OpsCrew's local record for
 
 For a fresh observation, choose **Check status** (`opscrew status`), **Verify deployment** (`opscrew verify`) or **Show logs** (`opscrew logs`, secrets masked). Each opens a terminal after you review the command. They may contact your servers or provider with the credentials in that terminal and change nothing in the deployment. Verify records its result locally.
 
-When a phase failed, start with the logs. Rolling back (`opscrew rollback`) and restoring data (`opscrew restore`) stay in your terminal, where OpsCrew shows the consequences and asks you to confirm.
+When a phase failed, start with the logs. After provisioning, **Recover…** offers:
+
+- **List snapshots** (`opscrew snapshot list`) shows each snapshot's ID. Read-only.
+- **Test a restore** (`opscrew restore --drill`) restores the latest snapshot into a throwaway copy with no internet, checks the app and removes the copy. Type `<app>-drill` in the terminal to confirm.
+- **Roll back the release** (`opscrew rollback`) returns to the previous version. OpsCrew shows the version and how it treats the database before you confirm.
+- **Restore data from a snapshot…** (`opscrew restore <id>`) asks for the snapshot ID. Everything written since the snapshot is lost. OpsCrew copies the current data first and asks you to type the app's name.
 
 ## Understand the inventory
 

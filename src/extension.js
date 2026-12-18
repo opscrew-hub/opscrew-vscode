@@ -301,6 +301,7 @@ function controller(vscode, context) {
         failed: latest.failed.length,
         severe: latest.failed.filter((f) => ["critical", "high"].includes(f.severity)).length,
         hash: latest.hash.slice(0, 12),
+        applicable: !sample && applicable(latest),
       },
     };
   }
@@ -640,6 +641,138 @@ function controller(vscode, context) {
     if (ok !== "Open terminal" || !still(snap)) return;
     if (!targetAvailable()) throw Error("Finish or close the active OpsCrew task for this project first.");
     openTerminal(title, file, node, args);
+  }
+  // Only the newest provision plan, unapplied and made after the deployment plan.
+  // Removal, move, rotation and bucket plans belong to other commands.
+  const applicable = (plan) =>
+    !!plan && plan.status === "ready" && ["Infrastructure", "AWS", "Azure", "Google Cloud"].includes(plan.kind);
+  const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
+  async function applyInfra(shown) {
+    if (!root || sample || !model || !permitted() || !files.some((f) => f.id === "design")) return;
+    const latest = plans?.plans[0];
+    if (!applicable(latest) || typeof shown !== "string" || latest.hash.slice(0, 12) !== shown) return;
+    if (!targetAvailable()) throw Error("Finish or close the active OpsCrew task for this project first.");
+    const snap = selections();
+    const stale = "The saved plan changed. Refresh and review the new plan before applying.";
+    // The plan on disk must still be the newest, unapplied plan with this hash.
+    const fresh = async () => {
+      const now = (await infra.read(root, app, env)).plans[0];
+      return applicable(now) && now.hash === latest.hash && still(snap) && targetAvailable();
+    };
+    const file = await pickBuild();
+    if (!file || !still(snap)) return;
+    const node = await engine.nodeBinary();
+    if (!(await fresh())) throw Error(stale);
+    const args = project.argumentsFor("apply", app, env, latest.hash);
+    const c = latest.counts;
+    const ok = await ui.showWarningMessage(
+      "Apply this infrastructure plan?",
+      {
+        modal: true,
+        detail: [
+          root,
+          "App · " + app + "   /   Environment · " + env + "   /   " + latest.kind,
+          "Plan hash " + latest.hash,
+          [
+            plural(c.create, "resource") + " to create",
+            c.update + " to update",
+            c.replace + " to replace",
+            c.delete + " to delete",
+          ].join(" · ") +
+            (latest.destroy ? "\nDeletes or replaces resources. Data on them can be lost." : "") +
+            (latest.failed.length ? "\n" + plural(latest.failed.length, "policy check") + " failed." : ""),
+          file,
+          "opscrew " + args.join(" "),
+          "This changes real infrastructure and can cost money. OpsCrew applies only the saved plan with this hash, shows it again in the terminal and asks you to approve it there. Deletes and replaces need the app's name typed.",
+        ].join("\n\n"),
+      },
+      "Apply in terminal",
+    );
+    if (ok !== "Apply in terminal" || !(await fresh())) {
+      if (ok === "Apply in terminal") throw Error(stale);
+      return;
+    }
+    openTerminal("Apply plan", file, node, args);
+  }
+  const recoveries = {
+    snapshots: {
+      label: "List snapshots",
+      description: "Read-only",
+      detail: "Show the data snapshots of this environment with their IDs.",
+      title: "List snapshots?",
+      effect: "Lists the environment's snapshots. May contact your servers or provider with the credentials in your terminal. Changes nothing.",
+    },
+    drill: {
+      label: "Test a restore",
+      description: "Throwaway copy",
+      detail: "Restore the latest snapshot into a copy with no internet, check the app on it, then remove it.",
+      title: "Test a restore?",
+      effect: "Restores the latest snapshot into a throwaway copy with no internet and none of the production .env, starts the app on it and checks it, then removes the copy. Production stays as it is. Uses server resources while it runs. You confirm by typing <app>-drill in the terminal.",
+    },
+    rollback: {
+      label: "Roll back the release",
+      description: "Changes production",
+      detail: "Go back to the version before the one running now.",
+      title: "Roll back the release?",
+      effect: "Goes back to the version before the one running now. OpsCrew shows the version it returns to and how it treats the database, and asks you to confirm in the terminal. Depending on that choice, data written since can be lost.",
+    },
+    restore: {
+      label: "Restore data from a snapshot…",
+      description: "Changes production",
+      detail: "Put a snapshot's data back. Everything written since it is lost.",
+      title: "Restore this snapshot?",
+      effect: "Puts the snapshot's data back in this environment. Everything written since the snapshot is lost. OpsCrew takes a copy of the current data first and puts it back if the restore fails. You confirm by typing the app's name in the terminal.",
+    },
+  };
+  async function recover() {
+    if (!root || sample || !model || !permitted() || !record?.phases.some((p) => p.id === "provision")) return;
+    if (!targetAvailable()) throw Error("Finish or close the active OpsCrew task for this project first.");
+    const snap = selections();
+    const choice = await ui.showQuickPick(
+      Object.entries(recoveries).map(([id, r]) => ({ ...r, id })),
+      {
+        title: "OpsCrew · Recover · " + app + " / " + env,
+        placeHolder: "Start with the logs or a restore test. Each step asks you again in the terminal.",
+      },
+    );
+    if (!choice || !still(snap) || !Object.hasOwn(recoveries, choice.id)) return;
+    let snapshot;
+    if (choice.id === "restore") {
+      snapshot = await ui.showInputBox({
+        title: "OpsCrew · Restore · " + app + " / " + env,
+        prompt: "Snapshot ID, as List snapshots shows it",
+        placeHolder: "20261218T090000Z",
+        ignoreFocusOut: true,
+        validateInput: (v) =>
+          /^[0-9A-Za-z]{1,64}$/.test(v.trim()) ? undefined : "A snapshot ID has only letters and digits.",
+      });
+      if (!snapshot || !still(snap)) return;
+      snapshot = snapshot.trim();
+    }
+    const file = await pickBuild();
+    if (!file || !still(snap)) return;
+    const node = await engine.nodeBinary();
+    const r = recoveries[choice.id];
+    const args = project.argumentsFor(choice.id, app, env, snapshot);
+    const show = choice.id === "snapshots" ? ui.showInformationMessage : ui.showWarningMessage;
+    const ok = await show.call(
+      ui,
+      r.title,
+      {
+        modal: true,
+        detail: [
+          root,
+          "App · " + app + "   /   Environment · " + env + (snapshot ? "   /   Snapshot · " + snapshot : ""),
+          file,
+          "opscrew " + args.join(" "),
+          r.effect,
+        ].join("\n\n"),
+      },
+      "Open terminal",
+    );
+    if (ok !== "Open terminal" || !still(snap)) return;
+    if (!targetAvailable()) throw Error("Finish or close the active OpsCrew task for this project first.");
+    openTerminal(r.label.replace("…", ""), file, node, args);
   }
   async function planInfra() {
     if (!root || sample || !model || !permitted() || !files.some((f) => f.id === "design")) return;
@@ -1163,6 +1296,8 @@ function controller(vscode, context) {
         "planInfra",
         "reviewInfra",
         "liveCheck",
+        "applyInfra",
+        "recover",
       ].includes(msg.type) &&
       msg.revision !== revision
     )
@@ -1329,6 +1464,12 @@ function controller(vscode, context) {
           break;
         case "liveCheck":
           await liveCheck(msg.value);
+          break;
+        case "applyInfra":
+          await applyInfra(msg.value);
+          break;
+        case "recover":
+          await recover();
           break;
         case "reviewInfra":
           await reviewInfra();

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0 · Preview
+
+- Apply the reviewed infrastructure plan. OpsCrew runs for exactly that hash, shows the plan again in the terminal and asks you to approve it. Deletes and replaces still need the app's name typed.
+- Recover from the Deployment card: list snapshots, test a restore in a throwaway copy, roll back the release or restore data from a snapshot. Each states its consequences first and OpsCrew asks again in the terminal.
+- A plan that changes, is applied or is superseded while you review it is refused.
+
 ## 0.8.0 · Preview
 
 - Follow the deployment in the Workflow tab: the last recorded result, time and summary of preparing, provisioning, DNS, securing and verifying.

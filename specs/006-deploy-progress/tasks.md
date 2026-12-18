@@ -6,3 +6,7 @@
 - [x] T004 `media/view.js`: Deployment card.
 - [x] T005 Docs, changelog, roadmap, version 0.8.0.
 - [ ] T006 Windows check, VSIX, installed-version check.
+
+## 0.9.0
+
+- [x] T007 Recover menu: snapshot list, restore drill, rollback, restore by validated ID. Tests for the arguments and ID validation.

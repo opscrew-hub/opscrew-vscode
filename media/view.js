@@ -270,12 +270,14 @@ function deployment(info) {
       button("Show logs", () => send("liveCheck", { value: "logs" }), "text", "file"),
     );
   }
+  if (!data.sample && info.phases.some((p) => p.id === "provision"))
+    area.append(button("Recover…", "recover", "text", "reload"));
   if (info.failed)
     area.append(
       el(
         "p",
         "caption",
-        "To recover, read the logs first. Rolling back (opscrew rollback) and restoring data (opscrew restore) stay in the terminal, where OpsCrew shows the consequences and asks you to confirm.",
+        "To recover, read the logs first. Recover lists snapshots, tests a restore, rolls back or restores data. OpsCrew shows the consequences and asks you to confirm in the terminal.",
       ),
     );
   mount.append(area);
@@ -324,6 +326,10 @@ function infrastructure(info) {
     else area.append(el("p", "", "All policy checks passed."));
     area.append(el("p", "caption", "Hash " + latest.hash + "…"));
     area.append(button("Review changes", "reviewInfra", "primary", "file"));
+    if (latest.applicable)
+      area.append(
+        button("Apply in terminal…", () => send("applyInfra", { value: latest.hash }), "text", "play"),
+      );
   } else {
     area.append(
       el(
@@ -349,7 +355,7 @@ function infrastructure(info) {
     el(
       "p",
       "caption",
-      "Applying stays in OpsCrew’s terminal flow, which asks you to approve the exact plan.",
+      "Applying runs OpsCrew in a terminal for exactly this plan. OpsCrew shows it again and asks you to approve it there.",
     ),
   );
   mount.append(area);

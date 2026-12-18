@@ -775,3 +775,103 @@ test("the sample shows a recorded failure and runs no live check", async (t) => 
   await c.handle({ type: "liveCheck", value: "verify", revision: log.states.at(-1).revision });
   assert.deepEqual(log.terminals, []);
 });
+
+// Approved operations: apply exactly the reviewed plan, recover through OpsCrew's prompts.
+function savedPlan(extra = {}) {
+  return JSON.stringify({
+    planHash: "f".repeat(64),
+    createdAt: new Date(Date.now() + 60000).toISOString(),
+    changes: [{ address: "hcloud_server.app", type: "hcloud_server", action: "create" }],
+    counts: { create: 1, update: 0, delete: 0, replace: 0 },
+    hasDestroy: false,
+    policy: [],
+    ...extra,
+  });
+}
+test("apply runs OpsCrew for exactly the reviewed hash and refuses a changed plan", async (t) => {
+  const { log, api, root, c } = await planned(t);
+  const sidecar = ".opscrew/plans/2026-12-18T10-00-00-000Z.tfplan.json";
+  await write(root, sidecar, savedPlan());
+  await c.handle({ type: "refresh" });
+  const rev = () => log.states.at(-1).revision;
+  assert.equal(log.states.at(-1).infrastructure.latest.applicable, true);
+  let dialogs = 0;
+  api.window.showWarningMessage = async (m, o) => {
+    dialogs++;
+    assert.match(o.detail, new RegExp("f".repeat(64)));
+    return "Apply in terminal";
+  };
+  await c.handle({ type: "applyInfra", value: "0".repeat(12), revision: rev() });
+  assert.equal(dialogs, 0, "a hash the user did not see is ignored");
+  await c.handle({ type: "applyInfra", value: "f".repeat(12), revision: rev() });
+  const args = log.terminals[0].shellArgs.slice(1);
+  assert.deepEqual(args, ["provision", "--app", ".", "--env", "prod", "--approve", "f".repeat(64)]);
+  assert.ok(!args.includes("--confirm") && !args.includes("--yes"));
+  // A plan applied (or replaced) while the dialog was open is refused.
+  const second = await planned(t);
+  await write(second.root, sidecar, savedPlan());
+  await second.c.handle({ type: "refresh" });
+  second.api.window.showWarningMessage = async () => {
+    await write(second.root, sidecar, savedPlan({ appliedAt: new Date().toISOString() }));
+    return "Apply in terminal";
+  };
+  await second.c.handle({ type: "applyInfra", value: "f".repeat(12), revision: second.log.states.at(-1).revision });
+  assert.deepEqual(second.log.terminals, []);
+  assert.match(second.log.errors[0], /plan changed/);
+  await second.c.handle({ type: "refresh" });
+  assert.equal(second.log.states.at(-1).infrastructure.latest.applicable, false);
+});
+test("recovery offers OpsCrew's own commands and validates the snapshot ID", async (t) => {
+  const { log, api, root, c } = await planned(t);
+  const rev = () => log.states.at(-1).revision;
+  api.window.showQuickPick = async () => {
+    throw Error("not offered before provisioning");
+  };
+  await c.handle({ type: "recover", revision: rev() });
+  log.errors.length = 0;
+  await write(
+    root,
+    ".opscrew/state.json",
+    JSON.stringify({ schemaVersion: 1, phases: { provision: { status: "ok", at: "2026-12-18T09:00:00.000Z" } } }),
+  );
+  await c.handle({ type: "refresh" });
+  let pick = "restore";
+  let id = "../../etc";
+  api.window.showQuickPick = async (items) => items.find((i) => i.id === pick);
+  api.window.showInputBox = async (options) => {
+    assert.equal(options.validateInput(id), "A snapshot ID has only letters and digits.");
+    return id;
+  };
+  api.window.showWarningMessage = async () => "Open terminal";
+  await c.handle({ type: "recover", revision: rev() });
+  assert.deepEqual(log.terminals, []);
+  id = "20261218T090000Z";
+  api.window.showInputBox = async () => id;
+  await c.handle({ type: "recover", revision: rev() });
+  assert.deepEqual(log.terminals[0].shellArgs.slice(1), ["restore", id, "--app", ".", "--env", "prod"]);
+  const second = await planned(t);
+  await write(
+    second.root,
+    ".opscrew/state.json",
+    JSON.stringify({ schemaVersion: 1, phases: { provision: { status: "ok", at: "2026-12-18T09:00:00.000Z" } } }),
+  );
+  await second.c.handle({ type: "refresh" });
+  for (const [choice, expected] of [
+    ["rollback", ["rollback", "--app", ".", "--env", "prod"]],
+  ]) {
+    second.api.window.showQuickPick = async (items) => items.find((i) => i.id === choice);
+    second.api.window.showWarningMessage = async () => "Open terminal";
+    await second.c.handle({ type: "recover", revision: second.log.states.at(-1).revision });
+    const last = second.log.terminals.at(-1).shellArgs.slice(1);
+    assert.deepEqual(last, expected);
+    assert.ok(!last.includes("--confirm") && !last.includes("--yes"));
+  }
+  assert.deepEqual(require("../src/project").argumentsFor("drill", "web", "uat"), [
+    "restore",
+    "--drill",
+    "--app",
+    "web",
+    "--env",
+    "uat",
+  ]);
+});

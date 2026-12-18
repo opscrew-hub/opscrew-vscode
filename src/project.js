@@ -183,7 +183,7 @@ async function reports(root, app, env) {
   }
   return files;
 }
-function argumentsFor(action, app, environment) {
+function argumentsFor(action, app, environment, value) {
   scope(app, environment);
   const which = ["--app", app];
   switch (action) {
@@ -213,6 +213,21 @@ function argumentsFor(action, app, environment) {
       return ["verify", ...which, "--env", environment];
     case "logs":
       return ["logs", ...which, "--env", environment];
+    // Production-changing operations. OpsCrew asks again in the terminal; the
+    // sidebar never passes --confirm or --yes.
+    case "apply":
+      if (typeof value !== "string" || !/^[a-f0-9]{64}$/.test(value)) throw Error("Invalid plan hash.");
+      return ["provision", ...which, "--env", environment, "--approve", value];
+    case "rollback":
+      return ["rollback", ...which, "--env", environment];
+    case "snapshots":
+      return ["snapshot", "list", ...which, "--env", environment];
+    case "restore":
+      if (typeof value !== "string" || !/^[0-9A-Za-z]{1,64}$/.test(value))
+        throw Error("A snapshot ID has only letters and digits.");
+      return ["restore", value, ...which, "--env", environment];
+    case "drill":
+      return ["restore", "--drill", ...which, "--env", environment];
     default:
       throw Error("Unsupported workflow action.");
   }

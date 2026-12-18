@@ -19,6 +19,11 @@ A developer with a saved deployment plan can create an infrastructure plan witho
 - Planning is the only action, through the reviewed terminal pattern. The sidebar never passes `--approve`, `--confirm` or `--yes`.
 - The sample shows a plan with one replace and one failed policy, and runs nothing.
 
-## Later (needs a product and security decision)
+## 0.9.0: apply the reviewed plan
 
-Applying a reviewed plan from the sidebar: `opscrew provision --approve <hash>` for exactly the reviewed hash, refusing stale and applied plans, with typed confirmation for destroys left to OpsCrew's own prompt. Until decided, the developer applies in their own terminal.
+Approved by the founder on 2026-12-18.
+
+- "Apply in terminal" appears only for the newest provision plan (infrastructure or a managed cloud) that is not applied, superseded or outdated. The webview sends the short hash it showed; the host acts only when it matches the newest plan.
+- The confirmation shows the full hash, the counts, whether anything is deleted or replaced, failed policies, the exact command and the cost and data risk.
+- The saved plan is read again before and after the confirmation. Any change refuses with "The saved plan changed".
+- The terminal runs `opscrew provision --app <app> --env <env> --approve <hash>`. `--approve` makes OpsCrew apply only the saved plan with that hash and refuse one whose bytes changed. In an interactive terminal OpsCrew still shows the plan and asks, and deletes and replaces need the app's name typed. The sidebar never passes `--confirm` or `--yes`.
