@@ -7,6 +7,7 @@ const engine = require("./engine");
 const interview = require("./interview");
 const design = require("./design");
 const checks = require("./checks");
+const changes = require("./changes");
 const { isDeepStrictEqual } = require("node:util");
 
 const recentKey = "projects.v1",
@@ -215,6 +216,30 @@ function controller(vscode, context) {
     const file = await project.safe(root, rel);
     if (!file) throw Error("Report changed or unavailable. Refresh the project.");
     await ui.showTextDocument(vscode.Uri.file(file), { preview: true });
+  }
+  async function reviewFiles() {
+    if (!root || sample || !permitted() || !files.some((f) => f.id === "design")) return;
+    const snapshot = await changes.read(root, app, env);
+    if (!snapshot.items.length) {
+      note = "The saved plan lists no application file changes.";
+      return;
+    }
+    const picked = await ui.showQuickPick(snapshot.items, {
+      title: "OpsCrew · Planned files · " + app + " / " + env,
+      placeHolder: "Search paths, status or reason. Select to inspect the saved plan.",
+      matchOnDescription: true,
+      matchOnDetail: true,
+    });
+    if (!picked || !permitted()) return;
+    const current = await project.safe(root, project.paths(app, env).design);
+    const stale = "The plan changed. Save or refresh it and review again.";
+    if (current !== snapshot.file) throw Error(stale);
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(current));
+    if (doc.isDirty || doc.getText() !== snapshot.text || !permitted()) throw Error(stale);
+    await ui.showTextDocument(doc, {
+      preview: true,
+      selection: new vscode.Range(doc.positionAt(picked.start), doc.positionAt(picked.end)),
+    });
   }
   function guide() {
     return vscode.commands.executeCommand(
@@ -639,6 +664,7 @@ function controller(vscode, context) {
         "closeDesign",
         "localCheck",
         "dismissResult",
+        "plannedFiles",
       ].includes(msg.type) &&
       msg.revision !== revision
     )
@@ -790,6 +816,9 @@ function controller(vscode, context) {
             env = msg.value;
             await refresh(false);
           }
+          break;
+        case "plannedFiles":
+          await reviewFiles();
           break;
         case "report":
           await openReport(msg.value);

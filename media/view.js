@@ -307,6 +307,8 @@ function files() {
     b.disabled = data.sample || data.busy;
     b.append(el("small", "", f.file));
     area.append(b);
+    if (!data.sample && f.id === "design")
+      area.append(button("Review planned files", "plannedFiles", "text", "file"));
   }
   if (!data.sample) {
     const rerun = data.steps.filter((s) => s.state === "done");

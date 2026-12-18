@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0 · Preview
+
+- Review paths, reasons and status in the saved plan. Select an item to jump to its YAML entry.
+
 ## 0.4.1 · Preview
 
 - Find common npm installations and open manual setup instructions from the CLI picker. The CLI stays a separate install.

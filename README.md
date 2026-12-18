@@ -19,6 +19,8 @@ Open the OpsCrew sidebar to see what a project already has, which step comes nex
 
 ## What the sidebar does
 
+Under **Project files**, choose **Review planned files** below a saved deployment plan. Search by path, reason or status and select an item to inspect its entry in the YAML. This preview leaves the application files untouched.
+
 | View | What you can do |
 | --- | --- |
 | Workflow | Run an offline scan, see which checks were skipped, analyze the app without a model, answer the interview, compare designs and review the plan. |

@@ -8,7 +8,7 @@ The sidebar already switches projects, apps and environments, reads local invent
 
 ## Distribution
 
-The 0.4.1 preview supports a [manual CLI installation](../docs/SETUP.md). Keep onboarding available before CLI selection. The first candidate for bundling is OpsCrew **0.2.18**, once released and verified. Follow the [marketplace release plan](../docs/PUBLISHING.md) for the Visual Studio Marketplace, Open VSX and GitHub Releases.
+The 0.5.0 preview supports a [manual CLI installation](../docs/SETUP.md). Keep onboarding available before CLI selection. The first candidate for bundling is OpsCrew **0.2.18**, once released and verified. Follow the [marketplace release plan](../docs/PUBLISHING.md) for the Visual Studio Marketplace, Open VSX and GitHub Releases.
 
 ## Delivery order
 
@@ -17,7 +17,7 @@ The 0.4.1 preview supports a [manual CLI installation](../docs/SETUP.md). Keep o
 | [001](001-gui-interview/spec.md) · Preview | Answer the requirements interview | Guided questions, relevant follow-ups, review, edit and save for one supported cloud app | A developer can finish without typing commands. Cancelling leaves files unchanged. Unsupported cases keep the existing terminal path. |
 | [002](002-design-comparison/spec.md) · Preview | Compare deployment designs | Show eligible designs side by side with monthly estimate, currency, included resources, exclusions, data location and trade-offs | The user can explain a price difference, pick an option and reopen the saved plan. Updated requirements invalidate old choices. |
 | [003](003-local-checks/spec.md) · Preview | Run and understand local checks | Show scan and analysis progress, missing scanners, findings, affected files, warnings and retry controls | Users can distinguish a failed run, an incomplete scan and a successful run with findings. A stale report never appears as a fresh result. |
-| 004 · Later | Review app changes | Preview the files OpsCrew wants to change and open diffs. Offer separate actions to prepare changes and open a pull request. | No edit, commit or push happens implicitly. The developer can reject a change and keep their own work. |
+| [004](004-planned-files/spec.md) · Preview | Review app changes | Inspect saved paths, reasons and statuses. Future work includes diffs. Offer separate actions to prepare changes and open a pull request. | No edit, commit or push happens implicitly. The developer can reject a change and keep their own work. |
 | 005 · Later | Review and approve infrastructure | Show the app, environment, resource changes, estimated cost, policy results, destructive operations and the exact plan awaiting approval | Only a valid, explicit approval for that exact plan can begin execution. A changed plan requires a new review. |
 | 006 · Later | Follow deployment and recovery | Show progress, verification, logs with sensitive values removed and timestamps. Add guided rollback and restore as separately approved operations. | Users can distinguish last recorded state from fresh observations, recover after a disconnect, and see the consequences before acting. |
 
