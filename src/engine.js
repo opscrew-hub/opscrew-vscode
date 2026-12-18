@@ -1,0 +1,142 @@
+"use strict";
+
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const os = require("node:os");
+const { spawn } = require("node:child_process");
+const { inventory } = require("./project");
+
+// Use a known local build, never a repo-provided binary, npx download or shell command.
+async function installations() {
+  const root = path.join(os.homedir(), ".opscrew", "local-plugins");
+  const names = await fs.readdir(root).catch(() => []);
+  const entries = [];
+  for (const name of names.filter((n) => /^snapshot-[a-f0-9]+$/.test(n))) {
+    const file = path.join(root, name, "runtime", "dist", "opscrew.js");
+    const stats = await fs.stat(file).catch(() => null);
+    if (stats?.isFile()) entries.push({ label: name, detail: file, modified: stats.mtimeMs });
+  }
+  return entries.sort((a, b) => b.modified - a.modified);
+}
+
+function childEnv(env) {
+  const keep = [
+    "HOME",
+    "USERPROFILE",
+    "LOCALAPPDATA",
+    "APPDATA",
+    "PROGRAMDATA",
+    "OPSCREW_HOME",
+    "SystemRoot",
+    "TEMP",
+    "TMP",
+    "TMPDIR",
+    "PATH",
+    "ProgramFiles",
+    "LANG",
+  ];
+  return Object.fromEntries(keep.filter((k) => env[k]).map((k) => [k, env[k]]));
+}
+
+async function nodeBinary() {
+  const candidates =
+    process.platform === "win32"
+      ? [path.join(process.env.ProgramFiles || "C:\\Program Files", "nodejs", "node.exe")]
+      : ["/usr/bin/node", "/usr/local/bin/node", "/opt/homebrew/bin/node"];
+  for (const file of candidates) {
+    if (
+      await fs.stat(file).then(
+        (s) => s.isFile(),
+        () => false,
+      )
+    )
+      return file;
+  }
+  throw new Error(
+    "Install Node.js 22.9 or later in a standard location to import OpsCrew projects.",
+  );
+}
+
+const allow = new Set(["opscrew_app_list", "opscrew_env_list", "opscrew_runner_host_list"]);
+// Stdio MCP, one outstanding request. No logging of tool responses or child output.
+async function readOpsCrew(file, projectDir, node, launch = spawn) {
+  if (
+    !path.isAbsolute(file) ||
+    path.basename(file) !== "opscrew.js" ||
+    !path.isAbsolute(projectDir)
+  ) {
+    throw new Error("Select a trusted OpsCrew dist/opscrew.js and a local repository.");
+  }
+  const proc = launch(node, [file, "mcp"], {
+    env: childEnv(process.env),
+    cwd: os.homedir(),
+    windowsHide: true,
+    stdio: ["pipe", "pipe", "ignore"],
+  });
+  const error = new Error(
+    "OpsCrew did not return a valid inventory. Check the local build and selected project.",
+  );
+  let failed = false;
+  let pending;
+  let buffer = "";
+  let serial = 0;
+  function fail() {
+    failed = true;
+    pending?.reject(error);
+  }
+  const timer = setTimeout(fail, 30000);
+  proc.on("error", fail).once("close", fail);
+  proc.stdin.on("error", fail);
+  proc.stdout.setEncoding("utf8");
+  proc.stdout.on("error", fail).on("data", (chunk) => {
+    buffer += chunk;
+    if (buffer.length > 1024 * 1024) return fail();
+    const lines = buffer.split("\n");
+    buffer = lines.pop();
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      try {
+        const response = JSON.parse(line);
+        if (response.id == null) continue;
+        if (!pending || response.id !== serial || response.error || !response.result) return fail();
+        pending.resolve(response.result);
+        pending = undefined;
+      } catch {
+        fail();
+      }
+    }
+  });
+  function send(message) {
+    proc.stdin.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
+  }
+  function request(method, params) {
+    if (failed) throw error;
+    return new Promise((resolve, reject) => {
+      pending = { resolve, reject };
+      send({ id: ++serial, method, params });
+    });
+  }
+  try {
+    const init = await request("initialize", {
+      protocolVersion: "2025-11-25",
+      capabilities: {},
+      clientInfo: { name: "opscrew-vscode", version: require("../package.json").version },
+    });
+    if (init.serverInfo?.name !== "opscrew") throw error;
+    send({ method: "notifications/initialized" });
+    return await inventory(projectDir, async (name, args) => {
+      if (!allow.has(name)) throw error;
+      const tool = await request("tools/call", { name, arguments: args });
+      if (tool.isError || !tool.structuredContent) throw error;
+      return tool.structuredContent;
+    });
+  } catch {
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    proc.stdin.end();
+    if (proc.exitCode === null) proc.kill();
+  }
+}
+
+module.exports = { installations, nodeBinary, readOpsCrew, childEnv };

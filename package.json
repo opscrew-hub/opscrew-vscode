@@ -1,0 +1,115 @@
+{
+  "name": "opscrew-vscode",
+  "publisher": "opscrew-hub",
+  "displayName": "OpsCrew",
+  "description": "Explore local OpsCrew projects, inspect deployment plans and follow the workflow from repository scan to design review.",
+  "version": "0.1.0",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.96.0"
+  },
+  "extensionKind": [
+    "ui"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/opscrew-hub/opscrew-vscode.git"
+  },
+  "categories": [
+    "Other"
+  ],
+  "keywords": [
+    "OpsCrew",
+    "DevOps",
+    "Infrastructure",
+    "Deployment"
+  ],
+  "main": "./src/extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    },
+    "virtualWorkspaces": {
+      "supported": false
+    }
+  },
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check src/extension.js && node --check src/project.js && node --check src/engine.js && node --check media/view.js"
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "opscrew.open",
+        "title": "Open Project Dashboard",
+        "category": "OpsCrew"
+      },
+      {
+        "command": "opscrew.add",
+        "title": "Add Local Project",
+        "category": "OpsCrew",
+        "icon": "$(add)"
+      },
+      {
+        "command": "opscrew.refresh",
+        "title": "Refresh Project Files",
+        "category": "OpsCrew",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "opscrew.inventory",
+        "title": "Load OpsCrew Inventory",
+        "category": "OpsCrew"
+      },
+      {
+        "command": "opscrew.engine",
+        "title": "Choose Local OpsCrew Build",
+        "category": "OpsCrew"
+      },
+      {
+        "command": "opscrew.guide",
+        "title": "Open Setup Guide",
+        "category": "OpsCrew",
+        "icon": "$(question)"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "opscrew",
+          "title": "OpsCrew",
+          "icon": "media/mark.svg"
+        }
+      ]
+    },
+    "views": {
+      "opscrew": [
+        {
+          "type": "webview",
+          "id": "opscrew.dashboard",
+          "name": "Projects",
+          "contextualTitle": "OpsCrew"
+        }
+      ]
+    },
+    "menus": {
+      "view/title": [
+        {
+          "command": "opscrew.add",
+          "when": "view == opscrew.dashboard",
+          "group": "navigation@1"
+        },
+        {
+          "command": "opscrew.refresh",
+          "when": "view == opscrew.dashboard",
+          "group": "navigation@2"
+        },
+        {
+          "command": "opscrew.guide",
+          "when": "view == opscrew.dashboard",
+          "group": "navigation@3"
+        }
+      ]
+    }
+  }
+}

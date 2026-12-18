@@ -1,0 +1,17 @@
+node_modules/
+.env
+.env.*
+!.env.example
+.opscrew/
+opscrew/
+*.vsix
+*.log
+*.pem
+*.key
+*.conf
+*.code-workspace
+.vscode/*
+!.vscode/tasks.json
+!.vscode/launch.json
+.DS_Store
+coverage/

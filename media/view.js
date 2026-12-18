@@ -1,0 +1,346 @@
+"use strict";
+const vscode = acquireVsCodeApi();
+const mount = document.querySelector("#app");
+let data;
+let tab = vscode.getState()?.tab || "Workflow";
+const glyph = {
+  plus: "M12 5v14M5 12h14",
+  reload: "M20 11a8 8 0 1 0-2 6M20 5v6h-6",
+  left: "m14 6-6 6 6 6",
+  right: "m9 6 6 6-6 6",
+  arrow: "M5 12h14m-6-6 6 6-6 6",
+  folder: "M3 6a1 1 0 0 1 1-1h6l2 3h8a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Z",
+  check: "m5 12 4 4L19 6",
+  book: "M5 4h14v16H5zM8 4v16M11 9h5M11 13h4",
+  play: "m8 5 11 7-11 7Z",
+  host: "M3 4h18v6H3zM3 14h18v6H3zM6 7h1M6 17h1",
+  file: "M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h5",
+  down: "m6 9 6 6 6-6",
+  cube: "m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10",
+  close: "m6 6 12 12M6 18 18 6",
+};
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+function row(...children) {
+  const r = el("div", "row");
+  r.append(...children);
+  return r;
+}
+function icon(id) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(svg.namespaceURI, "path");
+  path.setAttribute("d", glyph[id]);
+  svg.append(path);
+  return svg;
+}
+function send(type, extra = {}) {
+  vscode.postMessage({ type, revision: data?.revision, ...extra });
+}
+function button(label, action, cls = "text", symbol) {
+  const b = el("button", cls);
+  b.type = "button";
+  b.disabled = !!data?.busy;
+  b.title = label;
+  b.setAttribute("aria-label", label);
+  if (symbol) b.append(icon(symbol));
+  if (cls !== "icon") b.append(el("span", "", label));
+  b.onclick = typeof action === "function" ? action : () => send(action);
+  return b;
+}
+function select(name, items, current, change) {
+  const wrap = el("label", "picker");
+  const pick = el("select");
+  pick.setAttribute("aria-label", name);
+  pick.disabled = data.busy;
+  for (const item of items) {
+    const option = el("option", "", item.text);
+    option.value = item.value;
+    option.selected = item.value === current;
+    pick.append(option);
+  }
+  pick.onchange = () => change(pick.value);
+  wrap.append(pick, icon("down"));
+  return wrap;
+}
+function brand() {
+  const head = el("header");
+  const mark = el("div", "logo");
+  for (let i = 0; i < 3; i++) mark.append(el("i"));
+  head.append(mark, el("strong", "", "OpsCrew"), el("span", "spacer"));
+  if (data.sample) head.append(button("Exit sample", "exitDemo", "quiet", "left"));
+  else if (!data.disabled)
+    head.append(
+      button("Add local project", "add", "icon", "plus"),
+      button("Refresh project files", "refresh", "icon", "reload"),
+    );
+  head.append(button("Open setup guide", "guide", "icon", "book"));
+  mount.append(head);
+}
+function start() {
+  const intro = el("section", "welcome");
+  intro.append(
+    el("h1", "", data.disabled ? "Open a trusted local window" : "Start with a project"),
+    el(
+      "p",
+      "",
+      data.disabled
+        ? "OpsCrew reads files and runs tools on this computer. Open a trusted folder in a local VS Code window."
+        : "Choose a repository to see its apps, review plans and work through setup.",
+    ),
+  );
+  if (!data.disabled)
+    intro.append(
+      button("Choose project folder", "add", "primary", "folder"),
+      button("Explore a sample project", "demo", "secondary", "play"),
+    );
+  else intro.append(button("Read setup guide", "guide", "secondary", "book"));
+  mount.append(intro);
+}
+function changeTab(next) {
+  tab = next;
+  vscode.setState({ tab });
+  render();
+}
+function projectHeader() {
+  const head = el("div", "project");
+  if (data.sample) head.append(row(el("h1", "", data.project), el("span", "tag", "Sample")));
+  else {
+    const picker = select(
+      "Local project",
+      data.projects.map((p) => ({ text: p.name, value: String(p.index) })),
+      String(data.projects.find((x) => x.active)?.index),
+      (v) => send("select", { index: Number(v) }),
+    );
+    picker.classList.add("name");
+    head.append(picker);
+  }
+  const scope = row();
+  const app = data.apps.find((a) => a.id === data.app);
+  if (app) {
+    const a = select(
+      "Application",
+      data.apps.map((a) => ({ text: a.id === "." ? "Main app" : a.id, value: a.id })),
+      data.app,
+      (v) => send("app", { value: v }),
+    );
+    scope.append(a);
+    if (app.environments.length)
+      scope.append(
+        select(
+          "Environment",
+          app.environments.map((e) => ({ text: e.name, value: e.name })),
+          data.env,
+          (v) => send("env", { value: v }),
+        ),
+      );
+    else scope.append(el("small", "", "No environments"));
+    head.append(scope);
+  }
+  const tabs = el("nav");
+  for (const name of ["Workflow", "Inventory", "Files"]) {
+    const b = button(name, () => changeTab(name), tab === name ? "tab active" : "tab");
+    b.setAttribute("aria-pressed", String(tab === name));
+    tabs.append(b);
+  }
+  head.append(tabs);
+  mount.append(head);
+}
+function workflow() {
+  const area = el("section", "steps");
+  const current = data.steps.find((s) => s.state === "current");
+  const count = data.steps.filter((s) => s.state === "done").length;
+  const meter = el("div", "meter");
+  for (const s of data.steps) meter.append(el("i", s.state));
+  const title = row(
+    el("h2", "", "Project setup"),
+    el("small", "", "Step " + (count + 1) + " of " + data.steps.length),
+  );
+  area.append(title, meter);
+  const list = el("ol", "timeline");
+  for (const [idx, s] of data.steps.entries()) {
+    const li = el("li", s.state);
+    const dot = el("span", "dot", s.state === "done" ? "" : idx + 1);
+    if (s.state === "done") dot.append(icon("check"));
+    const content = el("div", "content");
+    const line = row(el("strong", "", s.title));
+    if (s.state === "done" && !data.sample) {
+      line.append(button("Open " + s.title, () => send("report", { value: s.id }), "icon", "file"));
+    }
+    content.append(line);
+    const count = data.files.find((f) => f.id === s.id)?.urgent;
+    if (s.id === "scan" && Number.isInteger(count)) {
+      const info = el(
+        "small",
+        count ? "alert" : "",
+        count ? count + " high or critical findings" : "No high or critical findings reported",
+      );
+      content.append(info);
+    }
+    if (s === current) {
+      content.append(el("p", "", s.body));
+      const act = data.sample
+        ? button(
+            s.id === "review" ? "Restart walkthrough" : "Preview next step",
+            () => send("preview"),
+            "primary",
+            "arrow",
+          )
+        : button(
+            s.action,
+            () => send("run", { value: s.id }),
+            "primary",
+            s.id === "review" ? "file" : "play",
+          );
+
+      content.append(act);
+    }
+    li.append(dot, content);
+    list.append(li);
+  }
+  area.append(list);
+  area.append(
+    el("p", "caption", "A check means a file exists. Review its contents before deploying."),
+  );
+  mount.append(area);
+}
+function inventory() {
+  const area = el("section", "inventory");
+  const active = data.apps.find((a) => a.id === data.app);
+  area.append(
+    row(el("h2", "", "Environments"), el("small", "", String(active?.environments.length || 0))),
+  );
+  if (!active?.environments.length)
+    area.append(el("p", "", "No environment plans found for this app."));
+  for (const e of active?.environments || []) {
+    const detail = el("details", "record");
+    detail.open = e.name === data.env;
+    const label = el("summary");
+    label.append(
+      icon("cube"),
+      el("strong", "", e.name),
+      el("small", "", e.target || "Local files"),
+      icon("down"),
+    );
+    detail.append(label);
+    const items = [
+      ["Source", e.source],
+      ["Runner", e.runner],
+      [
+        "Deployment",
+        e.deployed === undefined ? "Unknown" : e.deployed ? "Recorded" : "Not recorded",
+      ],
+    ];
+    for (const [label, value] of items)
+      if (value) detail.append(row(el("small", "", label), el("span", "", value)));
+    area.append(detail);
+  }
+  area.append(
+    row(
+      el("h2", "", "Runner hosts"),
+      el("small", "", data.loaded ? String(data.runners.length) : "Not loaded"),
+    ),
+  );
+  if (data.loaded && !data.runners.length)
+    area.append(el("p", "", "No runner hosts registered for this project."));
+  for (const r of data.runners) {
+    const line = row(icon("host"), el("strong", "", r.name), el("small", "", r.arch));
+    line.classList.add("machine");
+    area.append(
+      line,
+      el(
+        "p",
+        "caption",
+        [r.docker ? "Docker detected" : "Docker not recorded", ...r.environments].join(" · "),
+      ),
+    );
+  }
+  if (!data.sample) {
+    area.append(
+      el(
+        "p",
+        "caption",
+        "Inventory comes from local OpsCrew records. It does not check server health.",
+      ),
+      button(data.loaded ? "Reload inventory" : "Load inventory", "inventory", "primary", "reload"),
+    );
+  }
+  mount.append(area);
+}
+function files() {
+  const area = el("section", "files");
+  area.append(el("h2", "", "Project files"));
+  if (!data.files.length)
+    area.append(el("p", "", "Reports and plans will appear here after the first workflow step."));
+  for (const f of data.files) {
+    const b = button(f.title, () => send("report", { value: f.id }), "report", "file");
+    b.disabled = data.sample || data.busy;
+    b.append(el("small", "", f.file));
+    area.append(b);
+  }
+  if (!data.sample) {
+    const rerun = data.steps.filter((s) => s.state === "done");
+    if (rerun.length) area.append(el("h2", "", "Update files"));
+    for (const s of rerun)
+      area.append(
+        button(
+          "Repeat " + s.title.toLowerCase(),
+          () => send("run", { value: s.id }),
+          "text",
+          "reload",
+        ),
+      );
+  }
+  mount.append(area);
+}
+function render() {
+  if (!data) return;
+  const focused = document.activeElement?.getAttribute("aria-label");
+  mount.replaceChildren();
+  brand();
+  if (data.busy || data.note) {
+    const msg = el("div", "note", data.busy ? "Working…" : data.note);
+    msg.setAttribute("role", "status");
+    mount.append(msg);
+  }
+  if (!data.project || data.disabled) {
+    start();
+    return;
+  }
+  projectHeader();
+  if (tab === "Workflow") workflow();
+  else if (tab === "Files") files();
+  else inventory();
+  const bottom = el("footer");
+  if (data.sample)
+    bottom.append(el("p", "caption", "Sample data only. No commands run in this preview."));
+  else {
+    bottom.append(
+      button(
+        data.configured ? "Change OpsCrew build" : "Choose OpsCrew build",
+        "engine",
+        "text",
+        "cube",
+      ),
+    );
+    if (data.folderSaved)
+      bottom.append(button("Remove from recent projects", "forget", "text", "close"));
+    bottom.append(button("View sample", "demo", "text", "play"));
+  }
+  mount.append(bottom);
+  if (focused && focused !== "OpsCrew projects") {
+    [...mount.querySelectorAll("[aria-label]")]
+      .find((e) => e.getAttribute("aria-label") === focused)
+      ?.focus({ preventScroll: true });
+  }
+}
+window.addEventListener("message", (e) => {
+  data = e.data;
+  render();
+});
+send("ready");

@@ -1,0 +1,13 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Test OpsCrew",
+      "type": "process",
+      "command": "node",
+      "args": ["--test"],
+      "group": "test",
+      "problemMatcher": []
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+# OpsCrew for VS Code
+
+Open the OpsCrew sidebar to see what a project already has, which step comes next, and where its plans and reports live. Switch between projects without replacing the editor window.
+
+[Download the VSIX](https://github.com/opscrew-hub/opscrew-vscode/releases/latest) · [Installation and usage](docs/SETUP.md) · [OpsCrew](https://github.com/opscrew-hub/opscrew)
+
+<p>
+  <img width="315" src="docs/workflow.png" alt="OpsCrew sample project with the current requirements step expanded">
+  <img width="315" src="docs/inventory.png" alt="OpsCrew sample inventory showing staging, production and one build runner">
+</p>
+
+## Try it
+
+1. In desktop VS Code 1.96 or later, run **Extensions: Install from VSIX...** and choose the downloaded file.
+2. Open **OpsCrew** in the Activity Bar, or run **OpsCrew: Open Project Dashboard**.
+3. Choose **Explore a sample project** in an empty window, or **View sample** from an open project. Use **Preview next step** to walk through the example. No CLI or credentials are needed for the sample.
+4. Choose **Exit sample** and select a trusted local repository. Pick an app and environment if the project has several.
+
+## What the sidebar does
+
+| View | What you can do |
+| --- | --- |
+| Workflow | Run an offline security scan, analyze the app without a model, complete the interactive requirements interview, compare designs and review the resulting plan. |
+| Inventory | Browse apps and environments. Load local OpsCrew records for deployment targets, sources, runners and recorded deployment state. |
+| Files | Open reports and plans in the editor. Repeat completed steps after reviewing the proposed command. |
+
+The first release focuses on planning. A checkmark means a file is present. A recorded deployment can be partial or stale. Neither is a live health check. The sidebar has no apply, destroy or server management action. The regular OpsCrew approval flow remains responsible for infrastructure changes.
+
+## Local integration
+
+The dashboard can inspect project files without a CLI. For inventory and interactive steps, install Node.js 22.9 or newer and select a trusted OpsCrew build. The extension discovers local plugin snapshots and also accepts the installed CLI's `dist/opscrew.js`. It never downloads a CLI on startup.
+
+Inventory runs the selected OpsCrew MCP server over local stdio and requests only the app, environment and runner lists. Workflow actions show the working directory, installation, arguments and expected effects before opening a terminal. Interactive steps can use external services depending on your choices. See the [setup guide](docs/SETUP.md) for the boundaries.
+
+## Development
+
+Use a current Node.js LTS. No runtime dependencies are required. Open this repository in VS Code and press F5 to start an Extension Development Host.
+
+```sh
+npm run check
+npm test
+npx --yes @vscode/vsce@3.9.2 package --no-dependencies
+```
+
+The tests use disposable directories, synthetic inventory and a mocked editor. They require no provider credentials or running servers.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

@@ -1,0 +1,236 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const os = require("node:os");
+const p = require("../src/project");
+const { childEnv, readOpsCrew } = require("../src/engine");
+const { controller, markup } = require("../src/extension");
+const manifest = require("../package.json");
+async function fixture(t) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "opscrew-test-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  return dir;
+}
+async function write(root, file, contents = "fixture") {
+  const f = path.join(root, file);
+  await fs.mkdir(path.dirname(f), { recursive: true });
+  await fs.writeFile(f, contents);
+}
+test("local discovery respects app, shared and environment file scopes", async (t) => {
+  const root = await fixture(t);
+  await write(
+    root,
+    "opscrew/SECURITY_SCAN.md",
+    "| Critical | 1 |\n| High | 4 |\nnever send raw text",
+  );
+  await write(root, "opscrew/apps/web/architecture.json");
+  await write(root, "opscrew/apps/web/requirements.yaml");
+  await write(root, "opscrew/apps/web/environments/test/plan.yaml");
+  const model = await p.local(root);
+  assert.deepEqual(
+    model.apps.map((a) => a.id),
+    [".", "web"],
+  );
+  assert.deepEqual(
+    model.apps[1].environments.map((e) => e.name),
+    ["prod", "test"],
+  );
+  const files = await p.reports(root, "web", "test");
+  assert.equal(files[0].urgent, 5);
+  assert.ok(!JSON.stringify(files).includes("never send"));
+  assert.ok(files.find((f) => f.id === "interview").shared);
+  assert.equal(p.guide(files).find((s) => s.state === "current").id, "review");
+  assert.equal(
+    p.guide(await p.reports(root, ".", "prod")).find((s) => s.state === "current").id,
+    "analyze",
+  );
+});
+test("reject traversal, unsafe selectors and linked artifacts", async (t) => {
+  const root = await fixture(t);
+  for (const bad of ["../", "-x", "x/y", "host:9", "a b", "a;rm", "a\nb"]) {
+    assert.throws(() => p.paths(bad, "prod"));
+    assert.throws(() => p.scope(".", bad));
+  }
+  assert.equal(await p.safe(root, "../outside"), undefined);
+  const target = await fixture(t);
+  await write(target, "plan.yaml");
+  await fs.symlink(
+    target,
+    path.join(root, "opscrew"),
+    process.platform === "win32" ? "junction" : "dir",
+  );
+  assert.deepEqual(await p.reports(root, ".", "prod"), []);
+});
+test("guide follows first missing file, including an incomplete workflow", () => {
+  const current = (files) =>
+    p.guide(files.map((id) => ({ id }))).find((x) => x.state === "current").id;
+  assert.equal(current([]), "scan");
+  assert.equal(current(["design", "scan"]), "analyze");
+  assert.equal(current(["scan", "analyze"]), "interview");
+  assert.equal(current(["scan", "analyze", "interview"]), "design");
+});
+test("inventory allows just three local list calls and discards extra fields", async () => {
+  const calls = [];
+  const model = await p.inventory("folder", async (name, args) => {
+    calls.push(name);
+    assert.equal(args.projectDir, "folder");
+    return {
+      apps: [{}, { key: "api" }, { key: "../bad" }],
+      machines: [{ name: "runner", address: "private", arch: "amd64", docker: true }],
+      environments: [
+        {
+          name: "prod",
+          target: "hetzner",
+          runner: "host",
+          runnerHost: "runner",
+          from: "main",
+          deployed: true,
+          secret: "private",
+        },
+      ],
+    };
+  });
+  assert.deepEqual(calls, [
+    "opscrew_runner_host_list",
+    "opscrew_app_list",
+    "opscrew_env_list",
+    "opscrew_env_list",
+  ]);
+  assert.equal(model.apps[0].environments[0].runner, "runner");
+  assert.ok(!JSON.stringify(model).includes("private"));
+  assert.deepEqual(
+    childEnv({
+      HOME: "ok",
+      NODE_OPTIONS: "secret",
+      HCLOUD_TOKEN: "secret",
+      SSH_AUTH_SOCK: "secret",
+    }),
+    { HOME: "ok" },
+  );
+});
+test("stdio rejects unrelated executables before spawn", async () => {
+  let ran = false;
+  await assert.rejects(
+    readOpsCrew("malicious.js", process.cwd(), process.execPath, () => {
+      ran = true;
+    }),
+  );
+  assert.ok(!ran);
+});
+test("fixed workflow arguments exclude deployment and unknown actions", () => {
+  assert.deepEqual(p.argumentsFor("scan", ".", "prod"), ["scan", "--offline"]);
+  assert.deepEqual(p.argumentsFor("analyze", ".", "prod"), ["analyze", "--no-ai", "--app", "."]);
+  assert.deepEqual(p.argumentsFor("design", "web", "uat"), [
+    "design",
+    "--app",
+    "web",
+    "--env",
+    "uat",
+  ]);
+  for (const bad of ["provision", "destroy", "status", "apply", "--help"])
+    assert.throws(() => p.argumentsFor(bad, ".", "prod"));
+});
+test("webview is limited to bundled assets and nonce scripts", () => {
+  const html = markup({ cspSource: "vscode-resource:" }, (f) => f);
+  assert.match(html, /default-src 'none'/);
+  assert.match(html, /nonce-[a-f0-9]{36}/);
+  assert.doesNotMatch(html, /unsafe-inline|unsafe-eval|https:/);
+});
+async function panel(t) {
+  const root = await fixture(t);
+  const memory = new Map([["opscrew.build", path.join(root, "opscrew.js")]]);
+  await write(root, "opscrew.js");
+  const evt = () => ({ dispose() {} });
+  const log = { states: [], terminals: [], commands: [], dialogs: 0, errors: [] };
+  const api = {
+    workspace: {
+      isTrusted: true,
+      workspaceFolders: [{ uri: { scheme: "file", fsPath: root } }],
+      onDidChangeWorkspaceFolders: evt,
+    },
+    window: {
+      registerWebviewViewProvider: evt,
+      onDidCloseTerminal: evt,
+      showWarningMessage: async () => {
+        log.dialogs++;
+      },
+      showErrorMessage: (m) => log.errors.push(m),
+      createTerminal: (opts) => {
+        log.terminals.push(opts);
+        return { show() {} };
+      },
+    },
+    commands: {
+      registerCommand: (id) => {
+        log.commands.push(id);
+        return evt();
+      },
+    },
+    env: {},
+    Uri: { joinPath: () => "file", file: (x) => x },
+  };
+  const ctx = {
+    subscriptions: [],
+    globalState: { get: (k, d) => memory.get(k) ?? d, update: (k, v) => memory.set(k, v) },
+  };
+  const c = controller(api, ctx);
+  await c.provider.resolveWebviewView({
+    webview: {
+      onDidReceiveMessage: evt,
+      postMessage: (d) => log.states.push(structuredClone(d)),
+      asWebviewUri: () => "",
+    },
+    onDidDispose: evt,
+  });
+  return { api, log, c, root };
+}
+test("activating a project never launches a process or exposes a local path", async (t) => {
+  const { log, root } = await panel(t);
+  assert.deepEqual(
+    [...log.commands].sort(),
+    manifest.contributes.commands.map((c) => c.command).sort(),
+  );
+  assert.equal(log.dialogs, 0);
+  assert.equal(log.terminals.length, 0);
+  assert.ok(!JSON.stringify(log.states).includes(root));
+});
+test("sample walkthrough and forged messages never run commands", async (t) => {
+  const { log, c } = await panel(t);
+  await c.handle({ type: "run", value: "provision" });
+  await c.handle({ type: "run", value: "design" });
+  await c.handle({ type: "demo" });
+  await c.handle({ type: "run", value: "scan" });
+  await c.handle({ type: "preview" });
+  assert.equal(log.states.at(-1).steps.find((x) => x.state === "current").id, "design");
+  await c.handle({ type: "preview" });
+  assert.equal(log.states.at(-1).steps.find((x) => x.state === "current").id, "review");
+  assert.deepEqual(log.terminals, []);
+  assert.equal(log.dialogs, 0);
+});
+test("cancellation, lost trust, remote context and stale messages cancel execution", async (t) => {
+  const { log, api, c } = await panel(t);
+  await c.handle({ type: "run", value: "scan" });
+  assert.equal(log.dialogs, 1);
+  await c.handle({ type: "run", value: "scan", revision: -1 });
+  assert.equal(log.dialogs, 1);
+  api.window.showWarningMessage = async () => {
+    api.workspace.isTrusted = false;
+    return "Open terminal";
+  };
+  await c.handle({ type: "run", value: "scan" });
+  api.workspace.isTrusted = true;
+  api.env.remoteName = "ssh-remote";
+  await c.handle({ type: "run", value: "scan" });
+  assert.equal(log.terminals.length, 0);
+});
+test("approving offline scan requests only the reviewed arguments", async (t) => {
+  const { log, api, c, root } = await panel(t);
+  api.window.showWarningMessage = async () => "Open terminal";
+  await c.handle({ type: "run", value: "scan", path: "untrusted" });
+  assert.equal(log.terminals.length, 1);
+  const term = log.terminals[0];
+  assert.equal(term.cwd, root);
+  assert.deepEqual(term.shellArgs, [path.join(root, "opscrew.js"), "scan", "--offline"]);
+});

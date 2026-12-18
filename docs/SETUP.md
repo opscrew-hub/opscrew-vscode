@@ -1,0 +1,62 @@
+# Using OpsCrew in VS Code
+
+## Install the extension
+
+Download the VSIX from [GitHub Releases](https://github.com/opscrew-hub/opscrew-vscode/releases/latest). In a local desktop VS Code window, press Ctrl+Shift+P on Windows or Linux, or Cmd+Shift+P on macOS. Choose **Extensions: Install from VSIX...** and select the file. Reload the window if prompted.
+
+Select the cube icon in the Activity Bar. You can also run **OpsCrew: Open Project Dashboard**. The sidebar is intended for a trusted, local checkout. WSL, SSH, VPN software and a server desktop are unnecessary.
+
+## Try the sample safely
+
+From the empty view, choose **Explore a sample project**. An existing project shows **View sample** at the bottom. The sample contains two environments and a runner. Select **Inventory**, then **Workflow** and **Preview next step**. No files are written, commands run or credentials requested. Choose **Exit sample** to return.
+
+## Select a local project
+
+The project picker includes local folders open in VS Code. Use the plus icon to add a different repository without changing your editor. The extension remembers up to 30 selected folder paths in this VS Code profile. Removing a recent project leaves its files intact. An open workspace folder remains listed until you close it.
+
+Select the repository root that contains `opscrew/`. For an uninitialized project, start with its root folder. The app picker distinguishes the main app from entries under `opscrew/apps/`. The environment selector follows production files and the corresponding `environments/<name>/` directories. A project with no plans can still start at the first step.
+
+## Choose a local OpsCrew build
+
+Install Node.js 22.9 or later in its standard system location. Use **Choose OpsCrew build**. The extension looks for local plugin installations under `~/.opscrew/local-plugins/snapshot-*/runtime/dist/opscrew.js`. If yours is elsewhere, select the trusted CLI file named `opscrew.js` inside its `dist` folder.
+
+On Windows with a developer checkout, this can be `D:\opscrew\packages\cli\dist\opscrew.js` after building OpsCrew. Select a packaged build or an installed local snapshot you trust. Never select a script supplied by an unfamiliar project. Selecting a build records the local path. You can change it from the sidebar.
+
+The extension uses a separate local Node process for OpsCrew. It does not require a chat client, model API key or cloud credentials for the preview, offline scan, deterministic analysis or local inventory.
+
+## Work through a project
+
+1. **Scan repository** runs `opscrew scan --offline`. It writes `opscrew/SECURITY_SCAN.md` and local scan state. The offline scan skips online dependency checks. Missing external scanners can also reduce coverage. Check the report, including any high or critical findings, before relying on it.
+2. **Analyze app** runs `opscrew analyze --no-ai` for the selected app. Inspect the generated architecture files and correct any assumptions about the start command or services.
+3. **Set requirements** opens the normal interactive OpsCrew interview. Review the app name and installation before running. Requirements can be shared by several environments. Answer prompts in the terminal. A provider or host selection may trigger network checks. Cancel if you want to remain offline.
+4. **Design deployment** starts OpsCrew design for the selected app and environment. Review the target, cost and options. This step can query a provider. It may write a plan. The extension does not approve a design on your behalf.
+5. **Review plan** opens the existing plan in VS Code. Check service configuration, storage, security, estimated cost and the requested changes. Continue with the normal OpsCrew workflow for adaptation and approval if you want to deploy.
+
+The terminal stays visible so you can inspect its output. Close it or refresh the sidebar after the command exits. Workflow progress comes from the presence of files. A command that reports findings can still create a report. Files can predate the most recent code changes. Use **Files** to reopen reports and rerun steps.
+
+## Understand the inventory
+
+Choose **Inventory → Load inventory**. The dialog identifies the local project and the selected OpsCrew installation. Accept only if you trust both. The extension starts the local MCP process and allows three read-only requests.
+
+- `opscrew_app_list` lists the project’s apps.
+- `opscrew_env_list` identifies environments, deployment targets, sources, runner selection and locally recorded deployment state.
+- `opscrew_runner_host_list` lists known runner names, architecture and Docker information.
+
+No server addresses, keys or tokens are sent to the sidebar. Inventory does not call a live status tool. A deployment marked **Recorded** may be incomplete. A runner can exist without being online. **Refresh project files** returns to local file discovery. Choose **Load inventory** again for a fresh OpsCrew snapshot.
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| Sidebar unavailable | Use a trusted local desktop window and enable the extension in the active profile. |
+| No apps or plans appear | Pick the repository root. Check whether the artifacts exist and refresh. Symlinked reports are deliberately skipped. |
+| Node.js cannot be found | Use a standard Node.js installation under Program Files on Windows or a supported system bin directory on Linux or macOS. |
+| Inventory fails | Check the selected build, project location and MCP compatibility. No provider API token is required to enumerate local records. |
+| Step still appears after a command | Inspect the terminal output, then refresh. Confirm the app and environment selections. |
+| Actions do not run in the sample | Exit the sample and select your local repository. |
+
+## Privacy and removal
+
+The sidebar stores recent paths and the selected CLI installation in VS Code's local extension storage. Its webview loads packaged assets only. Project file discovery checks known paths and reads the beginning of the scan report for severity totals. It does not print raw tool responses in the webview. A selected CLI is executable code with your local user privileges. Workflow terminals inherit your normal VS Code environment. Review prompts before proceeding and never paste credentials into issue reports.
+
+Uninstalling the extension does not remove project files, delete infrastructure or stop externally managed deployments.

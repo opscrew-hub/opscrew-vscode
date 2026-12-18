@@ -1,0 +1,10 @@
+**/*
+!src/*.js
+!media/*.js
+!media/*.svg
+!media/*.css
+!docs/SETUP.md
+!LICENSE
+!README.md
+!CHANGELOG.md
+!package.json
