@@ -1,0 +1,50 @@
+# OpsCrew for VS Code roadmap
+
+**Goal**  
+A developer can select an app, answer deployment questions, compare options, and review each change in VS Code. OpsCrew stays responsible for the questions, validation, cost calculations, policy decisions and approvals.
+
+**Starting point · 0.1.0**  
+The sidebar already switches projects, apps and environments, reads local inventory and opens reports. Scan, analysis, interview and design still run in terminals. A checkmark means a file exists. It says nothing about whether the latest command passed or whether a deployed service is healthy.
+
+## Delivery order
+
+| Order | User journey | What moves into the GUI | Ready to ship when |
+| --- | --- | --- | --- |
+| [001](001-gui-interview/spec.md) · Next | Answer the requirements interview | Guided questions, relevant follow-ups, review, edit and save for one supported cloud app | A developer can finish without typing commands. Cancelling leaves files unchanged. Unsupported cases keep the existing terminal path. |
+| 002 · Next | Compare deployment designs | Show eligible designs side by side with monthly estimate, currency, included resources, exclusions, data location and trade-offs | The user can explain a price difference, pick an option and reopen the saved plan. Updated requirements invalidate old choices. |
+| 003 · Next | Run and understand local checks | Show scan and analysis progress, missing scanners, findings, affected files, warnings and retry controls | Users can distinguish a failed run, an incomplete scan and a successful run with findings. A stale report never appears as a fresh result. |
+| 004 · Later | Review app changes | Preview the files OpsCrew wants to change and open diffs. Offer separate actions to prepare changes and open a pull request. | No edit, commit or push happens implicitly. The developer can reject a change and keep their own work. |
+| 005 · Later | Review and approve infrastructure | Show the app, environment, resource changes, estimated cost, policy results, destructive operations and the exact plan awaiting approval | Only a valid, explicit approval for that exact plan can begin execution. A changed plan requires a new review. |
+| 006 · Later | Follow deployment and recovery | Show progress, verification, logs with sensitive values removed and timestamps. Add guided rollback and restore as separately approved operations. | Users can distinguish last recorded state from fresh observations, recover after a disconnect, and see the consequences before acting. |
+
+**First release boundary**  
+Start with 001 alone. It removes the first extended question-and-answer session and gives us a pattern to reuse for design choices. Keep the current terminal actions available until each replacement handles cancellation, errors and unsupported installations. Do not bundle deployment permissions into the interview release.
+
+## How the sidebar should work
+
+- Keep the repository, app and relevant environment visible. Show when a choice affects all environments for an app.
+- Show one useful next action. Explain what it will read, write or contact. Keep the terminal fallback visible when the GUI cannot handle a step.
+- Preserve answers when moving back. Remove answers that no longer apply. Ask before discarding a draft or overwriting changes made elsewhere.
+- Use labels and keyboard focus alongside color. Support a narrow sidebar, light and dark themes, high contrast and keyboard-only navigation.
+- Keep private values out of the webview, logs, saved drafts and error reports. Hand sensitive confirmations to the trusted OpsCrew flow.
+- Make sample mode safe to explore without any process, credentials or network access.
+
+## Integration sequence
+
+| Current entry point | OpsCrew capability to use | Boundary |
+| --- | --- | --- |
+| Project inventory | `opscrew_app_list`, `opscrew_env_list`, `opscrew_runner_host_list` | Retain the three existing list calls. Label them as recorded state. |
+| `interview` | `opscrew_interview_questions`, `opscrew_save_requirements` | Add a separate interaction flow that supports user dialogs. A read-only request can still involve network lookups. Saving is a distinct explicit action. |
+| `design` | `opscrew_design_options`, `opscrew_select_design` | Display exactly the eligible options and cost details supplied by OpsCrew. Never infer a missing cost is zero. |
+| `scan --offline` and `analyze --no-ai` | Existing local commands and their reports | Show progress and results for the selected run. Preserve offline and model-free defaults. |
+| Provisioning | `opscrew_render`, `opscrew_plan`, `opscrew_apply`, `opscrew_verify` | Defer until the client can show required dialogs, bind approval to every returned hash and refuse stale plans. |
+
+## What we defer
+
+Live polling, credential management, provider-specific setup, multi-server operations and destructive actions need separate specifications. A general-purpose chat assistant is outside this roadmap. The first deliverable is a usable interview.
+
+## Spec Kit handoff
+
+Each feature gets a sequential directory under `specs/` when work starts. Begin with the [interview spec](001-gui-interview/spec.md) and its [requirements review](001-gui-interview/checklists/requirements.md). The next Spec Kit step is `/speckit-plan` for `specs/001-gui-interview`, followed by `/speckit-tasks`. Keep the extension's feature directory separate from the OpsCrew core repository.
+
+When scoping each later feature, compare its behavior with the installed OpsCrew build. Record supported versions, interactions that remain in the terminal, failure cases and any changes required in core. Release the GUI work only when its acceptance scenarios pass.

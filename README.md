@@ -32,6 +32,10 @@ The dashboard can inspect project files without a CLI. For inventory and interac
 
 Inventory runs the selected OpsCrew MCP server over local stdio and requests only the app, environment and runner lists. Workflow actions show the working directory, installation, arguments and expected effects before opening a terminal. Interactive steps can use external services depending on your choices. See the [setup guide](docs/SETUP.md) for the boundaries.
 
+## Roadmap
+
+The [CLI-to-GUI roadmap](specs/roadmap.md) starts with a [guided requirements interview](specs/001-gui-interview/spec.md). The current release opens the interactive interview in a terminal. The new workflow is planned.
+
 ## Development
 
 Use a current Node.js LTS. No runtime dependencies are required. Open this repository in VS Code and press F5 to start an Extension Development Host.
