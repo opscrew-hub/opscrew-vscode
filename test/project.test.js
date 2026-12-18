@@ -162,6 +162,7 @@ async function panel(t, configured = true) {
         log.dialogs++;
       },
       showErrorMessage: (m) => log.errors.push(m),
+      showInformationMessage: async () => undefined,
       createTerminal: (opts) => {
         log.terminals.push(opts);
         return { show() {} };
@@ -179,7 +180,13 @@ async function panel(t, configured = true) {
   const ctx = {
     subscriptions: [],
     globalState: { get: (k, d) => memory.get(k) ?? d, update: (k, v) => memory.set(k, v) },
+    secrets: {
+      get: async (k) => secrets.get(k),
+      store: async (k, v) => void secrets.set(k, v),
+      delete: async (k) => void secrets.delete(k),
+    },
   };
+  const secrets = new Map();
   const c = controller(api, ctx);
   await c.provider.resolveWebviewView({
     webview: {
@@ -189,7 +196,7 @@ async function panel(t, configured = true) {
     },
     onDidDispose: evt,
   });
-  return { api, log, c, root };
+  return { api, log, c, root, secrets, memory };
 }
 test("activating a project never launches a process or exposes a local path", async (t) => {
   const { log, root } = await panel(t);
@@ -874,4 +881,121 @@ test("recovery offers OpsCrew's own commands and validates the snapshot ID", asy
     "--env",
     "uat",
   ]);
+});
+
+// Sidebar runs: OpsCrew's approval forms as cards, progress in the view, credentials only in the
+// run's own process.
+const fakeMcp = path.join(__dirname, "..", "fixtures", "fake-mcp", "opscrew.js");
+async function until(log, check) {
+  for (let i = 0; i < 400; i++) {
+    const state = log.states.at(-1);
+    if (state && check(state)) return state;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  throw Error("timed out: " + JSON.stringify(log.states.at(-1)?.run));
+}
+async function saveCredential(setup, name, value) {
+  const { api, c, log } = setup;
+  api.window.showQuickPick = async (items) => items.find((i) => i.name === name);
+  api.window.showInputBox = async (options) => {
+    assert.equal(options.password, true);
+    return value;
+  };
+  await c.handle({ type: "credentials", revision: log.states.at(-1).revision });
+}
+test("credentials live in secret storage and never reach the view", async (t) => {
+  const setup = await planned(t);
+  const { api, c, log, secrets, memory } = setup;
+  await saveCredential(setup, "HCLOUD_TOKEN", "  hc-secret-value ");
+  assert.equal(secrets.get("opscrew.credential.HCLOUD_TOKEN"), "hc-secret-value");
+  assert.deepEqual(memory.get("opscrew.credentialNames"), ["HCLOUD_TOKEN"]);
+  assert.equal(log.states.at(-1).credentials, 1);
+  assert.ok(!JSON.stringify(log.states).includes("hc-secret-value"));
+  // Other names must be provider variables, never ones that change how Node or OpsCrew run.
+  api.window.showQuickPick = async (items) => items.at(-1);
+  let checked = false;
+  api.window.showInputBox = async (options) => {
+    assert.ok(options.validateInput("NODE_OPTIONS"));
+    assert.ok(options.validateInput("PATH"));
+    assert.ok(options.validateInput("OPSCREW_HOME"));
+    assert.equal(options.validateInput("SCW_SECRET_KEY"), undefined);
+    checked = true;
+    return "NODE_OPTIONS";
+  };
+  await c.handle({ type: "credentials", revision: log.states.at(-1).revision });
+  assert.ok(checked);
+  assert.deepEqual(memory.get("opscrew.credentialNames"), ["HCLOUD_TOKEN"]);
+  // Remove.
+  api.window.showQuickPick = async (items) => items.find((i) => i.name === "HCLOUD_TOKEN" || i.id === "remove");
+  await c.handle({ type: "credentials", revision: log.states.at(-1).revision });
+  assert.equal(secrets.has("opscrew.credential.HCLOUD_TOKEN"), false);
+  assert.deepEqual(memory.get("opscrew.credentialNames"), []);
+});
+test("a sidebar plan and apply show progress and wait for the approval card", async (t) => {
+  const setup = await planned(t);
+  const { api, c, log, root } = setup;
+  await fs.copyFile(fakeMcp, path.join(root, "opscrew.js"));
+  await saveCredential(setup, "HCLOUD_TOKEN", "hc-secret-value");
+  await c.handle({ type: "planRun", revision: log.states.at(-1).revision });
+  let state = await until(log, (s) => s.run?.state === "done");
+  assert.ok(state.run.steps.includes("Planning infrastructure"));
+  assert.match(state.run.report, /"names":\["HCLOUD_TOKEN"\]/);
+  assert.equal(state.run.canApply, true);
+  await c.handle({ type: "applyRun", value: "planned", revision: log.states.at(-1).revision });
+  state = await until(log, (s) => s.run?.state === "waiting");
+  assert.equal(state.run.kind, "apply");
+  assert.match(state.run.ask.message, /OpsCrew asks for your approval/);
+  assert.equal(state.run.ask.phrase, null);
+  // Nothing else starts while OpsCrew waits, and stale answers are ignored.
+  await c.handle({ type: "run", value: "scan", revision: log.states.at(-1).revision });
+  assert.deepEqual(log.terminals, []);
+  c.handle({ type: "answer", job: state.run.id + 1, ask: state.run.ask.id, approve: true });
+  c.handle({ type: "answer", job: state.run.id, ask: state.run.ask.id + 1, approve: true });
+  assert.equal(log.states.at(-1).run.state, "waiting");
+  c.handle({ type: "answer", job: state.run.id, ask: state.run.ask.id, approve: true });
+  state = await until(log, (s) => s.run?.state === "done");
+  // Every hash opscrew_plan returned, under its own name.
+  assert.match(state.run.report, new RegExp('"planHash":"' + "a".repeat(64) + '","cloudflarePlanHash":"' + "b".repeat(64)));
+  assert.match(state.run.report, /"answer":\{"action":"accept","content":\{"approve":true\}\}/);
+  assert.match(state.run.headline, /finish in the terminal/);
+  assert.ok(!JSON.stringify(log.states).includes("hc-secret-value"));
+  api.window.showWarningMessage = async () => "Open terminal";
+  await c.handle({ type: "finishTerminal", job: state.run.id, revision: log.states.at(-1).revision });
+  const terminal = log.terminals.at(-1);
+  assert.deepEqual(terminal.shellArgs.slice(1), ["provision", "--app", ".", "--env", "prod"]);
+  assert.ok(!JSON.stringify(terminal).includes("hc-secret-value"));
+});
+test("a plan that deletes needs the name typed, and a wrong name is not sent", async (t) => {
+  const setup = await planned(t);
+  const { c, log, root } = setup;
+  await fs.copyFile(fakeMcp, path.join(root, "opscrew.js"));
+  await saveCredential(setup, "HCLOUD_TOKEN", "x");
+  await write(root, ".opscrew/plans/2026-12-18T10-00-00-000Z.tfplan.json", savedPlan({ hasDestroy: true }));
+  await c.handle({ type: "refresh" });
+  await c.handle({ type: "applyRun", value: "0".repeat(12), revision: log.states.at(-1).revision });
+  assert.equal(log.states.at(-1).run, undefined, "a hash the user did not see is ignored");
+  await c.handle({ type: "applyRun", value: "f".repeat(12), revision: log.states.at(-1).revision });
+  let state = await until(log, (s) => s.run?.state === "waiting");
+  assert.equal(state.run.ask.phrase, "harbor");
+  c.handle({ type: "answer", job: state.run.id, ask: state.run.ask.id, approve: true, typed: "harbr" });
+  assert.equal(log.states.at(-1).run.state, "waiting");
+  c.handle({ type: "answer", job: state.run.id, ask: state.run.ask.id, approve: true, typed: " harbor " });
+  state = await until(log, (s) => s.run?.state === "done");
+  assert.match(state.run.report, /"planHash":"f{64}"/);
+  assert.match(state.run.report, /"confirmation":"harbor"/);
+});
+test("stop declines a waiting approval", async (t) => {
+  const setup = await planned(t);
+  const { c, log, root } = setup;
+  await fs.copyFile(fakeMcp, path.join(root, "opscrew.js"));
+  await saveCredential(setup, "HCLOUD_TOKEN", "x");
+  await write(root, ".opscrew/plans/2026-12-18T10-00-00-000Z.tfplan.json", savedPlan());
+  await c.handle({ type: "refresh" });
+  await c.handle({ type: "applyRun", value: "f".repeat(12), revision: log.states.at(-1).revision });
+  let state = await until(log, (s) => s.run?.state === "waiting");
+  await c.handle({ type: "stopRun", job: state.run.id });
+  state = await until(log, (s) => s.run?.state === "done");
+  assert.match(state.run.report, /"answer":\{"action":"decline"\}/);
+  await c.handle({ type: "dismissRun", job: state.run.id });
+  assert.equal(log.states.at(-1).run, undefined);
 });

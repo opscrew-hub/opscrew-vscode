@@ -282,6 +282,79 @@ function deployment(info) {
     );
   mount.append(area);
 }
+const runWords = { running: "Running", waiting: "Waiting for you", done: "Finished", failed: "Stopped" };
+let typed = { ask: 0, value: "" };
+function answer(run, approve) {
+  vscode.postMessage({ type: "answer", job: run.id, ask: run.ask.id, approve, typed: typed.value });
+}
+function live(b) {
+  b.disabled = false;
+  return b;
+}
+function runCard(run) {
+  const area = el("section", "infra run" + (run.ask ? " asking" : ""));
+  area.setAttribute("aria-label", "OpsCrew run");
+  area.append(
+    row(
+      el("h2", "", run.title),
+      el("small", run.state === "failed" || run.ask ? "alert" : "", runWords[run.state]),
+    ),
+  );
+  if (!run.here) area.append(el("p", "caption", run.project + " · " + run.app + " / " + run.env));
+  if (run.steps.length) {
+    const steps = el("ol", "steps");
+    steps.setAttribute("aria-live", "polite");
+    run.steps.slice(-12).forEach((text, i, all) => {
+      const last = i === all.length - 1 && run.state === "running";
+      steps.append(el("li", last ? "current" : "", text));
+    });
+    area.append(steps);
+  } else if (run.state === "running") area.append(el("p", "caption", "Starting OpsCrew…"));
+  if (run.ask) {
+    const ask = el("div", "ask");
+    ask.setAttribute("role", "group");
+    ask.setAttribute("aria-label", "Approval request");
+    ask.append(el("h3", "", "OpsCrew asks for your approval"), el("pre", "message", run.ask.message));
+    if (typed.ask !== run.ask.id) typed = { ask: run.ask.id, value: "" };
+    const approve = live(button("Approve", () => answer(run, true), "primary", "check"));
+    if (run.ask.phrase !== null) {
+      const label = el("label", "confirm");
+      label.append(el("span", "", "Type " + run.ask.phrase + " to approve"));
+      const input = el("input");
+      input.type = "text";
+      input.value = typed.value;
+      input.spellcheck = false;
+      input.autocomplete = "off";
+      input.setAttribute("aria-label", "Type " + run.ask.phrase + " to approve");
+      input.oninput = () => {
+        typed.value = input.value;
+        approve.disabled = input.value.trim() !== run.ask.phrase;
+      };
+      label.append(input);
+      ask.append(label);
+      approve.disabled = typed.value.trim() !== run.ask.phrase;
+    }
+    ask.append(row(approve, live(button("Decline", () => answer(run, false), "text", "close"))));
+    area.append(ask);
+  }
+  if (run.headline) area.append(el("p", run.state === "failed" ? "alert" : "", run.headline));
+  if (run.report) {
+    const more = el("details");
+    more.append(el("summary", "", "OpsCrew's report"), el("pre", "message", run.report));
+    area.append(more);
+  }
+  const post = (type) => () => send(type, { job: run.id });
+  if (run.canApply) area.append(button("Apply this plan", () => send("applyRun", { value: "planned" }), "primary", "play"));
+  if (run.canFinish) area.append(button("Finish in terminal…", post("finishTerminal"), "primary", "play"));
+  if (run.pullRequest) area.append(button("Open pull request", post("openPullRequest"), "text", "pull-request"));
+  if (run.canStop && !run.ask)
+    area.append(live(button("Stop", () => vscode.postMessage({ type: "stopRun", job: run.id }), "text", "close")));
+  if (!["running", "waiting"].includes(run.state))
+    area.append(live(button("Dismiss", () => vscode.postMessage({ type: "dismissRun", job: run.id }), "text", "close")));
+  if (run.kind === "apply" && run.state === "running")
+    area.append(el("p", "caption", "Keep VS Code open until OpsCrew finishes."));
+  mount.append(area);
+}
 const planStatus = {
   ready: "Ready for review",
   applied: "Already applied",
@@ -291,6 +364,7 @@ const planStatus = {
 function infrastructure(info) {
   const area = el("section", "infra");
   const latest = info.latest;
+  const active = data.run && ["running", "waiting"].includes(data.run.state);
   area.append(
     row(
       el("h2", "", "Infrastructure"),
@@ -326,10 +400,8 @@ function infrastructure(info) {
     else area.append(el("p", "", "All policy checks passed."));
     area.append(el("p", "caption", "Hash " + latest.hash + "…"));
     area.append(button("Review changes", "reviewInfra", "primary", "file"));
-    if (latest.applicable)
-      area.append(
-        button("Apply in terminal…", () => send("applyInfra", { value: latest.hash }), "text", "play"),
-      );
+    if (latest.applicable && !active && !data.run?.canApply)
+      area.append(button("Apply", () => send("applyRun", { value: latest.hash }), "text", "play"));
   } else {
     area.append(
       el(
@@ -347,15 +419,26 @@ function infrastructure(info) {
         info.invalid + (info.invalid === 1 ? " saved plan file" : " saved plan files") + " could not be read.",
       ),
     );
-  if (!data.sample)
+  if (!data.sample) {
+    if (!active)
+      area.append(
+        button(latest ? "Plan again" : "Plan infrastructure", "planRun", latest ? "text" : "primary", "play"),
+      );
     area.append(
-      button(latest ? "Plan again in terminal" : "Plan infrastructure", "planInfra", latest ? "text" : "primary", "play"),
+      button(
+        data.credentials ? "Credentials · " + data.credentials + " saved" : "Add credentials…",
+        "credentials",
+        "text",
+        "host",
+      ),
+      button("Use a terminal…", "terminalRoute", "text", "cube"),
     );
+  }
   area.append(
     el(
       "p",
       "caption",
-      "Applying runs OpsCrew in a terminal for exactly this plan. OpsCrew shows it again and asks you to approve it there.",
+      "OpsCrew applies exactly the reviewed plan. It shows each change here and waits for your approval before it changes anything.",
     ),
   );
   mount.append(area);
@@ -514,6 +597,7 @@ function render() {
   }
   projectHeader();
   if (data.checkResult) checkSummary(data.checkResult);
+  if (data.run) runCard(data.run);
   if (tab === "Workflow") workflow();
   else if (tab === "Files") files();
   else inventory();

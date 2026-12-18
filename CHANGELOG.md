@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.0 · Preview
+
+- Plan and apply in the sidebar. OpsCrew's progress appears step by step in a Run card, and each approval it asks for appears there as a card with Approve and Decline. A plan that deletes or replaces something needs the name OpsCrew asks for typed before Approve is enabled. OpsCrew checks every answer again.
+- Apply uses every plan the sidebar made, under the names OpsCrew returned, or the newest saved plan made in a terminal. A changed plan is refused.
+- Save provider, Cloudflare, GitHub and Portainer credentials with **OpsCrew: Manage Credentials** or the Infrastructure card. Values stay in VS Code's secret storage (Windows Credential Manager on Windows), are never shown again and go only to the OpsCrew process of a plan or apply run.
+- When the deploy secrets still need production values, **Finish in terminal…** opens the reviewed `opscrew provision` terminal, where OpsCrew asks for them.
+- **Use a terminal…** keeps planning and applying in a terminal for choices OpsCrew asks only there. Rollback, restore and live checks stay in reviewed terminals.
+
 ## 0.9.0 · Preview
 
 - Apply the reviewed infrastructure plan. OpsCrew runs for exactly that hash, shows the plan again in the terminal and asks you to approve it. Deletes and replaces still need the app's name typed.

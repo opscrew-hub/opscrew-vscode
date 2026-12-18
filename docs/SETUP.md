@@ -79,7 +79,15 @@ Under **Files**, choose **Review planned files** below the deployment plan. The 
 
 ## Plan and review infrastructure
 
-Once a deployment plan exists, the **Workflow** tab shows an **Infrastructure** card. **Plan infrastructure** runs `opscrew provision --plan-only` in a terminal after you review the command. OpsCrew reads your cloud and GitHub with the credentials in that terminal's environment, writes the generated infrastructure files and a saved plan under `.opscrew`, prints the plan hash and changes nothing.
+Once a deployment plan exists, the **Workflow** tab shows an **Infrastructure** card.
+
+### Save your credentials
+
+OpsCrew needs your cloud provider's token (for example `HCLOUD_TOKEN`), or `PORTAINER_API_KEY` for your Portainer, to plan and apply. Choose **Add credentials…** on the card, or run **OpsCrew: Manage Credentials**, pick the variable OpsCrew's guide names and paste its value. The value is stored in VS Code's secret storage (Windows Credential Manager on Windows) and never shown again. The sidebar passes it only to the OpsCrew process of one plan or apply run, which ends with the run. It never reaches the sidebar's page, a terminal or a file. Only provider, Cloudflare, GitHub and Portainer variables are accepted. GitHub can also use the GitHub CLI's login. Pick a saved name to replace or remove it.
+
+### Plan
+
+**Plan infrastructure** runs OpsCrew's planner. A **Run** card shows each step as OpsCrew reports it. OpsCrew writes the generated infrastructure files and saved plans under `.opscrew` and changes nothing. When it finishes, **OpsCrew's report** shows each plan with its changes, cost, policy results and hash.
 
 The card then shows the newest saved plan for the selected app and environment: how many resources it creates, updates, replaces and deletes, whether it deletes or replaces anything, failed policy checks and the first characters of its hash. **Review changes** lists failed policies first, then each resource change. The list is read-only and searchable.
 
@@ -87,7 +95,13 @@ The card then shows the newest saved plan for the selected app and environment: 
 - **Superseded** means a newer plan of the same kind exists.
 - **Plan again** means the deployment plan changed after this plan was made.
 
-**Apply in terminal…** appears for the newest plan that is ready. The confirmation shows the full hash, what changes, failed policies and the exact command. The sidebar checks the saved plan again before and after you confirm and refuses if it changed. In the terminal, OpsCrew applies only the saved plan with that hash, shows it again and asks you to approve it. Deletes and replaces need the app's name typed. Applying changes real infrastructure and can cost money. The sidebar reads only the summary fields of saved plans and never shows the full plan data.
+### Apply and approve
+
+**Apply this plan** (after a sidebar plan) or **Apply** (for the newest saved plan) runs OpsCrew for exactly those plans. Before it changes anything, OpsCrew asks for your approval, and the Run card shows the request: what it changes and the plan's hash. Choose **Approve** or **Decline**. When a plan deletes or replaces something, type the name OpsCrew asks for; **Approve** stays disabled until it matches, and OpsCrew checks it again. A notification tells you when OpsCrew is waiting. **Decline** stops the run without a change. Keep VS Code open until the run finishes.
+
+Applying changes real infrastructure and can cost money. When the deploy secrets still need your production values, the card says so: **Finish in terminal…** runs `opscrew provision`, which finds no infrastructure change, then asks for the values and stores them in GitHub.
+
+**Use a terminal…** plans or applies in a terminal instead, with the credentials in your terminal's environment. Use it when OpsCrew says a choice must be made in the terminal, for example on a hosting account.
 
 ## Follow the deployment
 

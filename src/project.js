@@ -218,6 +218,10 @@ function argumentsFor(action, app, environment, value) {
     case "apply":
       if (typeof value !== "string" || !/^[a-f0-9]{64}$/.test(value)) throw Error("Invalid plan hash.");
       return ["provision", ...which, "--env", environment, "--approve", value];
+    // After a sidebar apply: OpsCrew finds no infrastructure change, then asks for the production
+    // values in the terminal and stores the deploy secrets. No --approve: it asks for each plan.
+    case "finish":
+      return ["provision", ...which, "--env", environment];
     case "rollback":
       return ["rollback", ...which, "--env", environment];
     case "snapshots":

@@ -2,8 +2,8 @@
   "name": "opscrew-vscode",
   "publisher": "opscrew-hub",
   "displayName": "OpsCrew",
-  "description": "Explore local OpsCrew projects, inspect deployment plans and follow the workflow from repository scan to design review.",
-  "version": "0.9.0",
+  "description": "Run OpsCrew from a VS Code sidebar: plan your deployment, approve each change and follow its progress.",
+  "version": "0.10.0",
   "homepage": "https://opscrew.dev/",
   "license": "MIT",
   "engines": {
@@ -36,7 +36,7 @@
   },
   "scripts": {
     "test": "node --test",
-    "check": "node --check src/extension.js && node --check src/project.js && node --check src/changes.js && node --check src/diffs.js && node --check src/infra.js && node --check src/progress.js && node --check src/engine.js && node --check src/checks.js && node --check src/design.js && node --check media/design.js && node --check src/interview.js && node --check media/fields.js && node --check media/interview.js && node --check media/view.js"
+    "check": "node --check src/extension.js && node --check src/project.js && node --check src/changes.js && node --check src/diffs.js && node --check src/infra.js && node --check src/progress.js && node --check src/runner.js && node --check src/engine.js && node --check src/checks.js && node --check src/design.js && node --check media/design.js && node --check src/interview.js && node --check media/fields.js && node --check media/interview.js && node --check media/view.js"
   },
   "contributes": {
     "commands": [
@@ -65,6 +65,11 @@
       {
         "command": "opscrew.engine",
         "title": "Select CLI Installation",
+        "category": "OpsCrew"
+      },
+      {
+        "command": "opscrew.credentials",
+        "title": "Manage Credentials",
         "category": "OpsCrew"
       },
       {

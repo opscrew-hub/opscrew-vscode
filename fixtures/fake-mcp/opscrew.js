@@ -1,0 +1,75 @@
+"use strict";
+// A stand-in for `opscrew mcp`: speaks newline-delimited JSON-RPC, reports progress, asks for one
+// approval through elicitation and echoes what it received. It never prints environment values,
+// only whether credential names are present.
+let buffer = "";
+let serial = 1000;
+const waiting = new Map();
+const write = (m) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...m }) + "\n");
+function ask(params) {
+  const id = ++serial;
+  write({ id, method: "elicitation/create", params });
+  return new Promise((resolve) => waiting.set(id, resolve));
+}
+async function call(msg) {
+  const { name, arguments: args, _meta } = msg.params;
+  const progress = (n, message) =>
+    write({ method: "notifications/progress", params: { progressToken: _meta.progressToken, progress: n, message } });
+  const seen = {
+    names: Object.keys(process.env).filter((k) => /TOKEN|KEY|SECRET/.test(k)).sort(),
+    nodeOptions: process.env.NODE_OPTIONS !== undefined,
+    args,
+    name,
+  };
+  if (name === "opscrew_plan") {
+    progress(1, "Planning \x1b[31minfrastructure\x1b[0m");
+    if (args.app === "broken")
+      return write({ id: msg.id, result: { isError: true, content: [{ type: "text", text: "Set HCLOUD_TOKEN, then plan again." }] } });
+    return write({
+      id: msg.id,
+      result: {
+        content: [{ type: "text", text: "Plan ready. " + JSON.stringify({ names: seen.names, args }) }],
+        structuredContent: { planHash: "a".repeat(64), cloudflarePlanHash: "b".repeat(64), seen },
+      },
+    });
+  }
+  progress(1, "Checking the saved plan");
+  const phrase = args.environment === "staging" || /^f/.test(args.planHash ?? "") ? "harbor" : undefined;
+  const answer = await ask({
+    mode: "form",
+    message: "OpsCrew asks for your approval: Apply infrastructure plan\n\n1 to create",
+    requestedSchema: {
+      type: "object",
+      properties: phrase
+        ? { confirmation: { type: "string", title: `Type "${phrase}" to approve`, description: "Apply" } }
+        : { approve: { type: "boolean", title: "Approve", description: "Apply", default: false } },
+      required: [phrase ? "confirmation" : "approve"],
+    },
+  });
+  progress(2, "Applying");
+  write({
+    id: msg.id,
+    result: {
+      content: [{ type: "text", text: "Done. " + JSON.stringify({ names: seen.names, args, answer }) }],
+      structuredContent: { answer, seen, secretsStored: false, nextStep: "opscrew provision" },
+    },
+  });
+}
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", (chunk) => {
+  buffer += chunk;
+  const lines = buffer.split("\n");
+  buffer = lines.pop();
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    const msg = JSON.parse(line);
+    if (msg.method === "initialize")
+      write({ id: msg.id, result: { protocolVersion: "2025-11-25", capabilities: {}, serverInfo: { name: "opscrew", version: "0" }, seenCapabilities: msg.params.capabilities } });
+    else if (msg.method === "tools/call") void call(msg);
+    else if (msg.id !== undefined && waiting.has(msg.id)) {
+      waiting.get(msg.id)(msg.result);
+      waiting.delete(msg.id);
+    }
+  }
+});
+process.stdin.on("end", () => process.exit(0));

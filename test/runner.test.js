@@ -1,0 +1,126 @@
+"use strict";
+const test = require("node:test"),
+  assert = require("node:assert/strict");
+const path = require("node:path"),
+  os = require("node:os");
+const runner = require("../src/runner");
+const fake = path.join(__dirname, "..", "fixtures", "fake-mcp", "opscrew.js");
+const target = { file: fake, node: process.execPath, root: os.tmpdir(), app: ".", env: "prod" };
+const h = (c) => c.repeat(64);
+
+test("credential names are provider variables only", () => {
+  for (const name of ["HCLOUD_TOKEN", "CLOUDFLARE_API_TOKEN", "AWS_SECRET_ACCESS_KEY", "PORTAINER_API_KEY"])
+    assert.ok(runner.validCredential(name), name);
+  for (const name of ["PATH", "NODE_OPTIONS", "OPSCREW_HOME", "OPSCREW_APP_ENV_FILE", "hcloud_token", "HCLOUD", "GIT_SSH_COMMAND", "", undefined])
+    assert.ok(!runner.validCredential(name), String(name));
+  assert.ok(runner.knownCredentials.every((c) => runner.validCredential(c.name)));
+});
+
+test("apply arguments follow core's mapping of opscrew_plan's hashes", () => {
+  assert.deepEqual(runner.applyArguments({ planHash: h("a"), hostPlanHash: h("b"), cloudflarePlanHash: h("c") }), {
+    planHash: h("a"),
+    hostPlanHash: h("b"),
+    cloudflarePlanHash: h("c"),
+  });
+  // A host or stack plan alone takes the planHash name; a local plan likewise.
+  assert.deepEqual(runner.applyArguments({ hostPlanHash: h("b") }), { planHash: h("b") });
+  assert.deepEqual(runner.applyArguments({ stackPlanHash: h("d") }), { planHash: h("d") });
+  assert.deepEqual(runner.applyArguments({ localPlanHash: h("e") }), { planHash: h("e") });
+  assert.deepEqual(runner.applyArguments({ planHash: h("a"), stackPlanHash: h("d"), runnerHostPlanHashes: [h("f")] }), {
+    planHash: h("a"),
+    stackPlanHash: h("d"),
+    runnerHostPlanHashes: [h("f")],
+  });
+  assert.equal(runner.applyArguments({ upToDate: true, planHash: h("a") }), undefined);
+  assert.equal(runner.applyArguments({}), undefined);
+  assert.equal(runner.applyArguments({ planHash: "--yes" }), undefined);
+  assert.equal(runner.applyArguments({ planHash: h("a"), runnerHostPlanHashes: ["x"] }), undefined);
+  assert.equal(runner.applyArguments({ planHash: h("a"), runnerHostPlanHashes: "x" }), undefined);
+});
+
+test("only OpsCrew's two approval forms are shown", () => {
+  const form = (properties) => ({ mode: "form", message: "Approve?\x1b[31m\u202e", requestedSchema: { type: "object", properties } });
+  assert.deepEqual(runner.parseAsk(form({ approve: { type: "boolean" } })), { message: "Approve?", phrase: null });
+  assert.deepEqual(runner.parseAsk(form({ confirmation: { type: "string", title: 'Type "harbor" to approve' } })), {
+    message: "Approve?",
+    phrase: "harbor",
+  });
+  assert.equal(runner.parseAsk(form({ approve: { type: "boolean" }, token: { type: "string" } })), undefined);
+  assert.equal(runner.parseAsk(form({ password: { type: "string" } })), undefined);
+  assert.equal(runner.parseAsk(form({ confirmation: { type: "string", title: "Your token" } })), undefined);
+  assert.equal(runner.parseAsk({ mode: "url", message: "x", url: "https://example.com" }), undefined);
+  assert.equal(runner.parseAsk(null), undefined);
+});
+
+test("a plan run passes credentials only to its own process and reports cleaned progress", async () => {
+  const steps = [];
+  const run = runner.callTool({
+    ...target,
+    tool: "opscrew_plan",
+    credentials: { HCLOUD_TOKEN: "t", NODE_OPTIONS: "--require evil", PATH: "/evil" },
+    onProgress: (s) => steps.push(s),
+  });
+  const result = await run.done;
+  assert.equal(result.ok, true);
+  assert.deepEqual(steps, ["Planning infrastructure"]);
+  assert.deepEqual(result.data.seen.names, ["HCLOUD_TOKEN"]);
+  assert.equal(result.data.seen.nodeOptions, false);
+  assert.deepEqual(result.data.seen.args, { projectDir: os.tmpdir(), app: ".", environment: "prod" });
+  assert.equal(result.data.planHash, h("a"));
+});
+
+test("OpsCrew's error text is returned, not hidden", async () => {
+  const result = await runner.callTool({ ...target, app: "broken", tool: "opscrew_plan" }).done;
+  assert.equal(result.ok, false);
+  assert.equal(result.text, "Set HCLOUD_TOKEN, then plan again.");
+});
+
+test("apply waits for the card and passes the answer through", async () => {
+  const asks = [];
+  const approve = await runner.callTool({
+    ...target,
+    tool: "opscrew_apply",
+    args: { planHash: h("a") },
+    onAsk: async (ask) => (asks.push(ask), { approve: true }),
+  }).done;
+  assert.deepEqual(approve.data.answer, { action: "accept", content: { approve: true } });
+  assert.equal(asks[0].phrase, null);
+  assert.deepEqual(approve.data.seen.args.planHash, h("a"));
+
+  const typed = await runner.callTool({
+    ...target,
+    env: "staging",
+    tool: "opscrew_apply",
+    args: { planHash: h("a") },
+    onAsk: async () => ({ approve: true, typed: " harbr " }),
+  }).done;
+  // The sidebar passes what was typed; OpsCrew decides whether it matches.
+  assert.deepEqual(typed.data.answer, { action: "accept", content: { confirmation: "harbr" } });
+
+  const declined = await runner.callTool({
+    ...target,
+    tool: "opscrew_apply",
+    args: { planHash: h("a") },
+    onAsk: async () => ({ approve: false }),
+  }).done;
+  assert.deepEqual(declined.data.answer, { action: "decline" });
+
+  const failed = await runner.callTool({
+    ...target,
+    tool: "opscrew_apply",
+    args: { planHash: h("a") },
+    onAsk: async () => {
+      throw Error("view closed");
+    },
+  }).done;
+  assert.deepEqual(failed.data.answer, { action: "cancel" });
+});
+
+test("stop ends the run and other tools or builds are refused", async () => {
+  const run = runner.callTool({ ...target, tool: "opscrew_apply", args: { planHash: h("a") }, onAsk: () => new Promise(() => {}) });
+  setTimeout(run.stop, 200);
+  await assert.rejects(run.done, /Stopped/);
+  assert.throws(() => runner.callTool({ ...target, tool: "opscrew_destroy" }));
+  assert.throws(() => runner.callTool({ ...target, tool: "opscrew_plan", file: path.join(os.tmpdir(), "evil.js") }));
+  assert.throws(() => runner.callTool({ ...target, tool: "opscrew_plan", app: "../x" }));
+});

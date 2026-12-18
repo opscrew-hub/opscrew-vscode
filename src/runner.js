@@ -1,0 +1,254 @@
+"use strict";
+const os = require("node:os");
+const path = require("node:path");
+const { spawn } = require("node:child_process");
+const { childEnv } = require("./engine");
+const { scope } = require("./project");
+
+// Provider, Cloudflare, GitHub and Portainer variables only, never one that changes how Node, the
+// shell, Git or OpsCrew itself run.
+const credentialPrefixes = [
+  "HCLOUD",
+  "HETZNER",
+  "DIGITALOCEAN",
+  "CNTB",
+  "CONTABO",
+  "LINODE",
+  "VULTR",
+  "SCW",
+  "UPCLOUD",
+  "IONOS",
+  "KAMATERA",
+  "CLOUDCLI",
+  "OVH",
+  "NETCUP",
+  "PROXMOX",
+  "AWS",
+  "AZURE",
+  "ARM",
+  "GOOGLE",
+  "CLOUDSDK",
+  "CLOUDFLARE",
+  "GITHUB",
+  "PORTAINER",
+  "OPSCREW_CONTROLLER",
+];
+const credentialPattern = new RegExp("^(" + credentialPrefixes.join("|") + ")_[A-Z0-9_]{1,60}$");
+const knownCredentials = [
+  ["HCLOUD_TOKEN", "Hetzner Cloud"],
+  ["DIGITALOCEAN_TOKEN", "DigitalOcean"],
+  ["LINODE_TOKEN", "Akamai (Linode)"],
+  ["VULTR_API_KEY", "Vultr"],
+  ["UPCLOUD_TOKEN", "UpCloud"],
+  ["IONOS_TOKEN", "IONOS"],
+  ["SCW_ACCESS_KEY", "Scaleway access key"],
+  ["SCW_SECRET_KEY", "Scaleway secret key"],
+  ["KAMATERA_API_CLIENT_ID", "Kamatera client ID"],
+  ["KAMATERA_API_SECRET", "Kamatera secret"],
+  ["OVH_CLIENT_ID", "OVHcloud client ID"],
+  ["OVH_CLIENT_SECRET", "OVHcloud client secret"],
+  ["NETCUP_SCP_REFRESH_TOKEN", "netcup"],
+  ["PROXMOX_VE_API_TOKEN", "Proxmox VE"],
+  ["AWS_ACCESS_KEY_ID", "AWS access key ID"],
+  ["AWS_SECRET_ACCESS_KEY", "AWS secret access key"],
+  ["AZURE_CLIENT_SECRET", "Azure client secret"],
+  ["CLOUDFLARE_API_TOKEN", "Cloudflare"],
+  ["GITHUB_TOKEN", "GitHub"],
+  ["PORTAINER_API_KEY", "Portainer"],
+].map(([name, label]) => ({ name, label }));
+const validCredential = (name) => typeof name === "string" && credentialPattern.test(name);
+
+const hash = (v) => typeof v === "string" && /^[0-9a-f]{64}$/i.test(v);
+// opscrew_plan's data → opscrew_apply's hash arguments, as core maps them: planHash is the IaC
+// plan, else the host or stack plan, else the local plan; host and stack hashes ride beside an
+// IaC hash only. Returns undefined when there is nothing to apply or a value is not a hash.
+function applyArguments(data) {
+  if (!data || typeof data !== "object" || data.upToDate === true) return;
+  const out = {};
+  const second = data.hostPlanHash ?? data.stackPlanHash;
+  const secondName = data.hostPlanHash !== undefined ? "hostPlanHash" : "stackPlanHash";
+  const primary = data.planHash ?? second ?? data.localPlanHash;
+  if (primary !== undefined) out.planHash = primary;
+  if (data.planHash !== undefined && second !== undefined) out[secondName] = second;
+  for (const name of [
+    "cloudflarePlanHash",
+    "storagePlanHash",
+    "backupsPlanHash",
+    "pagesPlanHash",
+    "pagesVerificationPlanHash",
+  ])
+    if (data[name] !== undefined) out[name] = data[name];
+  if (data.runnerHostPlanHashes !== undefined) {
+    if (!Array.isArray(data.runnerHostPlanHashes) || data.runnerHostPlanHashes.length > 50) return;
+    if (data.runnerHostPlanHashes.length) out.runnerHostPlanHashes = data.runnerHostPlanHashes;
+  }
+  const values = Object.values(out).flat();
+  if (!values.length || !values.every(hash)) return;
+  return out;
+}
+
+// eslint-disable-next-line no-control-regex
+const control = /\x1b\[[0-9;?]*[ -/]*[@-~]|[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g;
+function clean(text, max = 4000) {
+  if (typeof text !== "string") return "";
+  const value = text.replace(/\r\n?/g, "\n").replace(control, "").trim();
+  return value.length > max ? value.slice(0, max - 1) + "…" : value;
+}
+
+// OpsCrew's approval form: exactly one field, a yes/no `approve` or a typed `confirmation` whose
+// title names the phrase. Anything else is not an approval the sidebar can show.
+function parseAsk(params) {
+  if (!params || typeof params !== "object" || typeof params.message !== "string") return;
+  if (params.mode !== undefined && params.mode !== "form") return;
+  const props = params.requestedSchema?.properties;
+  if (!props || typeof props !== "object") return;
+  const keys = Object.keys(props);
+  if (keys.length !== 1) return;
+  const message = clean(params.message, 8000);
+  if (keys[0] === "approve" && props.approve?.type === "boolean") return { message, phrase: null };
+  if (keys[0] === "confirmation" && props.confirmation?.type === "string") {
+    const phrase = /^Type "(.{1,120})" to approve$/.exec(props.confirmation.title ?? "")?.[1];
+    if (phrase !== undefined && clean(phrase, 120) === phrase) return { message, phrase };
+  }
+}
+
+const tools = new Set(["opscrew_plan", "opscrew_apply"]);
+const limit = 2 * 60 * 60 * 1000;
+// One MCP process per run, with the run's credentials in its environment only. Answers OpsCrew's
+// approval forms through onAsk and reports its progress lines through onProgress. Never logs.
+function callTool({ file, node, root, app, env, tool, args = {}, credentials = {}, onProgress, onAsk }, launch = spawn) {
+  if (
+    !path.isAbsolute(file) ||
+    path.basename(file) !== "opscrew.js" ||
+    !path.isAbsolute(root) ||
+    !tools.has(tool)
+  )
+    throw Error("Select a trusted OpsCrew dist/opscrew.js and a local repository.");
+  scope(app, env);
+  const extra = {};
+  for (const [name, value] of Object.entries(credentials))
+    if (validCredential(name) && typeof value === "string" && value) extra[name] = value;
+  const proc = launch(node, [file, "mcp"], {
+    // The SSH agent's socket path (not a key) lets OpsCrew reach a server the user has.
+    env: {
+      ...childEnv(process.env),
+      ...(process.env.SSH_AUTH_SOCK ? { SSH_AUTH_SOCK: process.env.SSH_AUTH_SOCK } : {}),
+      ...extra,
+    },
+    cwd: os.homedir(),
+    windowsHide: true,
+    stdio: ["pipe", "pipe", "ignore"],
+  });
+  let settle;
+  const done = new Promise((resolve, reject) => (settle = { resolve, reject }));
+  let finished = false;
+  let buffer = "";
+  let serial = 0;
+  const waiting = new Map();
+  const token = "opscrew-vscode-" + Date.now();
+  const lost = Error("OpsCrew stopped before it answered. Check the OpsCrew build, then try again.");
+  function end(error, value) {
+    if (finished) return;
+    finished = true;
+    clearTimeout(timer);
+    for (const w of waiting.values()) w.reject(error || lost);
+    waiting.clear();
+    try {
+      proc.stdin.end();
+    } catch {}
+    if (proc.exitCode === null) proc.kill();
+    error ? settle.reject(error) : settle.resolve(value);
+  }
+  const timer = setTimeout(() => end(Error("OpsCrew ran for over two hours and was stopped.")), limit);
+  function write(message) {
+    if (finished) return;
+    proc.stdin.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
+  }
+  function request(method, params) {
+    const id = ++serial;
+    return new Promise((resolve, reject) => {
+      waiting.set(id, { resolve, reject });
+      write({ id, method, params });
+    });
+  }
+  async function serve(message) {
+    const { id, method, params } = message;
+    if (method === "ping") return write({ id, result: {} });
+    if (method !== "elicitation/create")
+      return write({ id, error: { code: -32601, message: "Not supported" } });
+    const ask = parseAsk(params);
+    let result = { action: "decline" };
+    if (ask) {
+      try {
+        const answer = await onAsk(ask);
+        if (answer?.approve === true)
+          result = ask.phrase === null
+            ? { action: "accept", content: { approve: true } }
+            : { action: "accept", content: { confirmation: String(answer.typed ?? "").trim() } };
+      } catch {
+        result = { action: "cancel" };
+      }
+    }
+    write({ id, result });
+  }
+  function receive(line) {
+    let message;
+    try {
+      message = JSON.parse(line);
+    } catch {
+      return end(lost);
+    }
+    if (!message || typeof message !== "object") return end(lost);
+    if (typeof message.method === "string") {
+      if (message.id !== undefined && message.id !== null) return void serve(message);
+      if (
+        message.method === "notifications/progress" &&
+        message.params?.progressToken === token &&
+        typeof message.params.message === "string"
+      ) {
+        const text = clean(message.params.message, 500);
+        if (text) onProgress?.(text);
+      }
+      return;
+    }
+    const w = waiting.get(message.id);
+    if (!w) return;
+    waiting.delete(message.id);
+    if (message.error || !message.result)
+      w.reject(Error("OpsCrew refused the request. Check that the selected OpsCrew build is current."));
+    else w.resolve(message.result);
+  }
+  proc.on("error", () => end(Error("OpsCrew could not start. Check Node.js and the OpsCrew build.")));
+  proc.once("close", () => end(lost));
+  proc.stdin.on("error", () => end(lost));
+  proc.stdout.setEncoding("utf8");
+  proc.stdout.on("error", () => end(lost)).on("data", (chunk) => {
+    buffer += chunk;
+    if (buffer.length > 1024 * 1024) return end(lost);
+    const lines = buffer.split("\n");
+    buffer = lines.pop();
+    for (const line of lines) if (line.trim()) receive(line);
+  });
+  (async () => {
+    const init = await request("initialize", {
+      protocolVersion: "2025-11-25",
+      capabilities: { elicitation: { form: {} } },
+      clientInfo: { name: "opscrew-vscode", version: require("../package.json").version },
+    });
+    if (init.serverInfo?.name !== "opscrew") throw lost;
+    write({ method: "notifications/initialized" });
+    const result = await request("tools/call", {
+      name: tool,
+      arguments: { projectDir: root, app, environment: env, ...args },
+      _meta: { progressToken: token },
+    });
+    const text = Array.isArray(result.content)
+      ? result.content.filter((c) => c?.type === "text" && typeof c.text === "string").map((c) => c.text).join("\n")
+      : "";
+    const data = result.structuredContent && typeof result.structuredContent === "object" ? result.structuredContent : {};
+    end(undefined, { ok: result.isError !== true, text: clean(text, 6000), data });
+  })().catch((error) => end(error instanceof Error ? error : lost));
+  return { done, stop: () => end(Error("Stopped. OpsCrew may have finished part of the run; refresh and check the plan.")) };
+}
+
+module.exports = { applyArguments, callTool, clean, knownCredentials, parseAsk, validCredential };

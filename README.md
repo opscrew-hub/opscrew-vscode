@@ -27,7 +27,7 @@ Under **Project files**, choose **Review planned files** below a saved deploymen
 | Inventory | Browse apps and environments. Load local OpsCrew records for deployment targets, sources, runners and recorded deployment state. |
 | Files | Open reports and plans in the editor. Review planned file diffs, prepare changes and open the pull request. Repeat completed steps after reviewing the proposed command. |
 
-The sidebar focuses on planning. A checkmark means a file is present. A recorded deployment can be partial or stale. Neither is a live health check. The sidebar can plan infrastructure, apply exactly the reviewed plan and start recovery, always through OpsCrew in a terminal, which shows the change again and asks you to approve it. It never passes `--confirm` or `--yes`, and has no destroy action. It never commits or pushes by itself. The regular OpsCrew approval flow remains responsible for infrastructure changes.
+The sidebar focuses on planning. A checkmark means a file is present. A recorded deployment can be partial or stale. Neither is a live health check. The sidebar can plan infrastructure and apply exactly the reviewed plan. OpsCrew reports each step in the sidebar and asks for each approval there, with Approve and Decline, and a typed name before anything is deleted or replaced. Provider tokens stay in VS Code's secret storage and go only to OpsCrew while it plans or applies. Recovery runs through OpsCrew in a terminal, which shows the consequences and asks you to confirm. The sidebar never answers an approval for you, never passes `--confirm` or `--yes`, and has no destroy action. It never commits or pushes by itself. The regular OpsCrew approval flow remains responsible for infrastructure changes.
 
 ## Local integration
 
@@ -37,7 +37,7 @@ Inventory runs the selected OpsCrew MCP server over local stdio and requests onl
 
 ## Roadmap
 
-The [CLI-to-GUI roadmap](specs/roadmap.md) is covered from the [requirements interview](specs/001-gui-interview/spec.md) through [design comparison](specs/002-design-comparison/spec.md), [local checks](specs/003-local-checks/spec.md), [planned file review](specs/004-planned-files/spec.md), [infrastructure review and apply](specs/005-infra-review/spec.md) and [deployment progress and recovery](specs/006-deploy-progress/spec.md). Existing servers, Portainer, hosting accounts and apps with additional component questions still answer the interview and design in the terminal.
+The [CLI-to-GUI roadmap](specs/roadmap.md) is covered from the [requirements interview](specs/001-gui-interview/spec.md) through [design comparison](specs/002-design-comparison/spec.md), [local checks](specs/003-local-checks/spec.md), [planned file review](specs/004-planned-files/spec.md), [infrastructure review and apply](specs/005-infra-review/spec.md), [deployment progress and recovery](specs/006-deploy-progress/spec.md) and [approvals in the sidebar](specs/007-sidebar-approvals/spec.md). Existing servers, Portainer, hosting accounts and apps with additional component questions still answer the interview and design in the terminal.
 
 See the [marketplace release plan](docs/PUBLISHING.md) for release channels and verification.
 
