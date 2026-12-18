@@ -37,7 +37,7 @@ Inventory runs the selected OpsCrew MCP server over local stdio and requests onl
 
 ## Roadmap
 
-The [CLI-to-GUI roadmap](specs/roadmap.md) starts with a [guided requirements interview](specs/001-gui-interview/spec.md). The sidebar now supports the cloud interview and [design comparison](specs/002-design-comparison/spec.md). Existing servers, Portainer, hosting accounts and apps with additional component questions still use the terminal.
+The [CLI-to-GUI roadmap](specs/roadmap.md) is covered from the [requirements interview](specs/001-gui-interview/spec.md) through [design comparison](specs/002-design-comparison/spec.md), [local checks](specs/003-local-checks/spec.md), [planned file review](specs/004-planned-files/spec.md), [infrastructure review and apply](specs/005-infra-review/spec.md) and [deployment progress and recovery](specs/006-deploy-progress/spec.md). Existing servers, Portainer, hosting accounts and apps with additional component questions still answer the interview and design in the terminal.
 
 See the [marketplace release plan](docs/PUBLISHING.md) for release channels and verification.
 
