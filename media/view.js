@@ -184,7 +184,12 @@ function workflow() {
     }
     if (s === current) {
       content.append(el("p", "", s.body));
-      if (s.id === "interview") {
+      if (!data.sample && ["scan", "analyze"].includes(s.id)) {
+        content.append(
+          button(s.action, () => send("localCheck", { value: s.id }), "primary", "play"),
+          button("Run in terminal", () => send("run", { value: s.id }), "text"),
+        );
+      } else if (s.id === "interview") {
         content.append(
           button(data.sample ? "Try interview" : s.action, "interview", "primary", "arrow"),
         );
@@ -307,13 +312,15 @@ function files() {
     const rerun = data.steps.filter((s) => s.state === "done");
     if (rerun.length) area.append(el("h2", "", "Update files"));
     for (const s of rerun) {
+      if (["scan", "analyze"].includes(s.id))
+        area.append(button(s.action, () => send("localCheck", { value: s.id }), "text", "play"));
       if (s.id === "design")
         area.append(button("Compare options", "compareDesigns", "text", "reload"));
       if (s.id === "interview")
         area.append(button("Edit shared requirements", "interview", "text", "reload"));
       area.append(
         button(
-          s.id === "interview" ? "Interview in terminal" : "Repeat " + s.title.toLowerCase(),
+          s.id === "interview" ? "Interview in terminal" : s.title + " in terminal",
           () => send("run", { value: s.id }),
           "text",
           "reload",
@@ -323,13 +330,40 @@ function files() {
   }
   mount.append(area);
 }
+function checkSummary(result) {
+  const area = el("section", "check-result");
+  area.setAttribute("role", "status");
+  const title = el("strong", result.status === "complete" ? "" : "alert", result.title);
+  area.append(
+    row(title, button("Dismiss result", "dismissResult", "icon", "close")),
+    el("p", "caption", result.detail),
+  );
+  if (data.files.some((f) => f.id === result.kind))
+    area.append(
+      button("Open report", () => send("report", { value: result.kind }), "text", "file"),
+    );
+  area.append(
+    button("Run again", () => send("localCheck", { value: result.kind }), "text", "reload"),
+  );
+  mount.append(area);
+}
 function render() {
   if (!data) return;
   const focused = document.activeElement?.getAttribute("aria-label");
   mount.replaceChildren();
   brand();
   if (data.busy || data.note) {
-    const msg = el("div", "note", data.busy ? "Working…" : data.note);
+    const msg = el(
+      "div",
+      "note",
+      data.busy
+        ? data.checking === "scan"
+          ? "Scanning offline…"
+          : data.checking === "analyze"
+            ? "Analyzing without a model…"
+            : "Working…"
+        : data.note,
+    );
     msg.setAttribute("role", "status");
     mount.append(msg);
   }
@@ -347,6 +381,7 @@ function render() {
     return;
   }
   projectHeader();
+  if (data.checkResult) checkSummary(data.checkResult);
   if (tab === "Workflow") workflow();
   else if (tab === "Files") files();
   else inventory();

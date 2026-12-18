@@ -12,7 +12,7 @@ The sidebar already switches projects, apps and environments, reads local invent
 | --- | --- | --- | --- |
 | [001](001-gui-interview/spec.md) · Preview | Answer the requirements interview | Guided questions, relevant follow-ups, review, edit and save for one supported cloud app | A developer can finish without typing commands. Cancelling leaves files unchanged. Unsupported cases keep the existing terminal path. |
 | [002](002-design-comparison/spec.md) · Preview | Compare deployment designs | Show eligible designs side by side with monthly estimate, currency, included resources, exclusions, data location and trade-offs | The user can explain a price difference, pick an option and reopen the saved plan. Updated requirements invalidate old choices. |
-| 003 · Next | Run and understand local checks | Show scan and analysis progress, missing scanners, findings, affected files, warnings and retry controls | Users can distinguish a failed run, an incomplete scan and a successful run with findings. A stale report never appears as a fresh result. |
+| [003](003-local-checks/spec.md) · Preview | Run and understand local checks | Show scan and analysis progress, missing scanners, findings, affected files, warnings and retry controls | Users can distinguish a failed run, an incomplete scan and a successful run with findings. A stale report never appears as a fresh result. |
 | 004 · Later | Review app changes | Preview the files OpsCrew wants to change and open diffs. Offer separate actions to prepare changes and open a pull request. | No edit, commit or push happens implicitly. The developer can reject a change and keep their own work. |
 | 005 · Later | Review and approve infrastructure | Show the app, environment, resource changes, estimated cost, policy results, destructive operations and the exact plan awaiting approval | Only a valid, explicit approval for that exact plan can begin execution. A changed plan requires a new review. |
 | 006 · Later | Follow deployment and recovery | Show progress, verification, logs with sensitive values removed and timestamps. Add guided rollback and restore as separately approved operations. | Users can distinguish last recorded state from fresh observations, recover after a disconnect, and see the consequences before acting. |
@@ -41,7 +41,7 @@ Start with 001 alone. It removes the first extended question-and-answer session 
 
 ## What we defer
 
-Live polling, credential management, provider-specific setup, multi-server operations and destructive actions need separate specifications. A general-purpose chat assistant is outside this roadmap. The first deliverable is a usable interview.
+Live polling, credential management, provider-specific setup, multi-server operations and destructive actions need separate specifications. A general-purpose chat assistant is outside this roadmap. The first three previews cover the interview, design comparison and local checks.
 
 ## Spec Kit handoff
 

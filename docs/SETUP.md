@@ -32,7 +32,9 @@ The extension uses a separate local Node process for OpsCrew. It does not requir
 4. **Design deployment → Compare options** shows monthly cost, source, budget fit and server resources for each cloud option. Expand **Cost and trade-offs** for the breakdown. Choose **Review and save** and confirm the selected app, environment and destination. OpsCrew writes a plan and stops. Use **Design in terminal** for other targets.
 5. **Review plan** opens the existing plan in VS Code. Check service configuration, storage, security, estimated cost and the requested changes. Continue with the normal OpsCrew workflow for adaptation and approval if you want to deploy.
 
-The terminal stays visible so you can inspect its output. Close it or refresh the sidebar after the command exits. Workflow progress comes from the presence of files. A command that reports findings can still create a report. Files can predate the most recent code changes. Use **Files** to reopen reports and rerun steps.
+For the first two steps the sidebar shows the running action. A scan with skipped scanners has limited coverage. Use **Open report** for the detail or **Run again** for a fresh check. A checkmark means the report exists. A failed run or an unchanged file cannot confirm a new result. For raw diagnostics use **Run in terminal** or the matching entry in **Files**. The built-in checks pass no model keys or provider credentials from your shell.
+
+When you choose a terminal, it stays visible so you can inspect its output. Close it or refresh the sidebar after the command exits. Workflow progress comes from the presence of files. A command that reports findings can still create a report. Files can predate the most recent code changes. Use **Files** to reopen reports and rerun steps.
 
 ## Review and save requirements
 

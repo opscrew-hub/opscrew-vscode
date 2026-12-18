@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 · Preview
+
+- Run the offline repository scan and model-free app analysis directly from the sidebar.
+- See severity counts, skipped scanners, analysis totals and when a fresh result cannot be verified.
+- Open the report, retry manually or choose a terminal when more diagnostics are needed.
+
 ## 0.3.0 · Preview
 
 - Compare cloud designs with monthly costs, resources, budget fit and trade-offs.

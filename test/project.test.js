@@ -409,3 +409,27 @@ test("a failed acknowledgement never silently retries a design", async (t) => {
   assert.ok(current().comparison.blocked);
   assert.ok(!JSON.stringify(current()).includes("private"));
 });
+
+test("local checks use fixed targets, report progress and block duplicate requests", async (t) => {
+  const { c, api, log } = await panel(t);
+  const checks = require("../src/checks");
+  const request = (value) =>
+    c.handle({ type: "localCheck", value, revision: log.states.at(-1).revision });
+  const action = t.mock.method(checks, "run", async (target, kind, current) => {
+    assert.equal(kind, "scan");
+    assert.equal(current(), true);
+    assert.equal(log.states.at(-1).checking, "scan");
+    return { status: "partial", title: "Limited coverage", detail: "One skipped" };
+  });
+  await request("scan");
+  await request("provision");
+  assert.equal(action.mock.callCount(), 0);
+  api.window.showWarningMessage = async () => "Run check";
+  await Promise.all([request("scan"), request("scan")]);
+  assert.equal(action.mock.callCount(), 1);
+  assert.equal(log.states.at(-1).checkResult.status, "partial");
+  await c.handle({ type: "demo" });
+  await request("scan");
+  assert.equal(action.mock.callCount(), 1);
+  assert.equal(log.states.at(-1).checkResult, undefined);
+});

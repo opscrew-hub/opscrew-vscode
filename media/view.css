@@ -668,3 +668,17 @@ summary svg:first-child,
     border-color: ButtonText;
   }
 }
+
+.check-result {
+  margin-top: 12px;
+  padding: 9px;
+  border-left: 2px solid var(--gold);
+  background: var(--accent-bg);
+  overflow-wrap: anywhere;
+}
+.check-result .caption {
+  margin-bottom: 6px;
+}
+.check-result .text {
+  color: var(--ink);
+}

@@ -6,6 +6,7 @@ const project = require("./project");
 const engine = require("./engine");
 const interview = require("./interview");
 const design = require("./design");
+const checks = require("./checks");
 const { isDeepStrictEqual } = require("node:util");
 
 const recentKey = "projects.v1",
@@ -63,6 +64,8 @@ function controller(vscode, context) {
       note,
       sample,
       disabled: !permitted(),
+      checking,
+      checkResult: permitted() && !sample ? checkResult : undefined,
       comparison: permitted() ? comparison?.panel : undefined,
       interview: permitted() ? draft?.panel : undefined,
       project: sample ? "Harbor Studio" : root ? path.basename(root) : "",
@@ -257,6 +260,45 @@ function controller(vscode, context) {
     sessions.set(terminal, root);
     terminal.show();
     note = "Review the terminal, then refresh to see the new files.";
+  }
+  let checkResult, checking;
+  async function localCheck(kind) {
+    if (!root || sample || !model || !["scan", "analyze"].includes(kind)) return;
+    const step = project.guide(files).find((s) => s.id === kind);
+    if (!step || step.state === "waiting") return;
+    if (!targetAvailable()) throw Error("Close the previous OpsCrew task and refresh first.");
+    const snap = selections(),
+      owner = view,
+      file = await pickBuild();
+    if (!file || !still(snap) || view !== owner) return;
+    const node = await engine.nodeBinary();
+    const current = () =>
+      still(snap) && owner === view && targetAvailable() && store.get(buildKey) === file;
+    const detail = [
+      root,
+      file,
+      "opscrew " + project.argumentsFor(kind, app, env).join(" "),
+      kind === "scan"
+        ? "Write local security reports for this repository. Network dependency checks are skipped."
+        : "Write architecture reports for the selected app without a model.",
+      "This runs the selected CLI with your local user permissions.",
+    ].join("\n\n");
+    if (
+      (await ui.showWarningMessage(step.title + "?", { modal: true, detail }, "Run check")) !==
+        "Run check" ||
+      !current()
+    )
+      return;
+    checking = kind;
+    send();
+    try {
+      const result = await checks.run({ root, app, file, node }, kind, current);
+      if (!current()) return;
+      await refresh(false);
+      if (current()) checkResult = { kind, ...result };
+    } finally {
+      checking = undefined;
+    }
   }
   let comparison;
   async function compareDesigns() {
@@ -586,16 +628,19 @@ function controller(vscode, context) {
         "compareDesigns",
         "chooseDesign",
         "closeDesign",
+        "localCheck",
+        "dismissResult",
       ].includes(msg.type) &&
       msg.revision !== revision
     )
       return;
     if (!permitted()) {
-      draft = comparison = undefined;
+      draft = comparison = checkResult = undefined;
       send();
       return;
     }
     busy = true;
+    if (!["report", "ready"].includes(msg.type)) checkResult = undefined;
     note = "";
     revision++;
     send();
@@ -648,6 +693,11 @@ function controller(vscode, context) {
       }
       const i = msg.index;
       switch (msg.type) {
+        case "localCheck":
+          await localCheck(msg.value);
+          break;
+        case "dismissResult":
+          break;
         case "compareDesigns":
           await compareDesigns();
           break;

@@ -3,7 +3,7 @@
   "publisher": "opscrew-hub",
   "displayName": "OpsCrew",
   "description": "Explore local OpsCrew projects, inspect deployment plans and follow the workflow from repository scan to design review.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "homepage": "https://opscrew.dev/",
   "license": "MIT",
   "engines": {
@@ -36,7 +36,7 @@
   },
   "scripts": {
     "test": "node --test",
-    "check": "node --check src/extension.js && node --check src/project.js && node --check src/engine.js && node --check src/design.js && node --check media/design.js && node --check src/interview.js && node --check media/fields.js && node --check media/interview.js && node --check media/view.js"
+    "check": "node --check src/extension.js && node --check src/project.js && node --check src/engine.js && node --check src/checks.js && node --check src/design.js && node --check media/design.js && node --check src/interview.js && node --check media/fields.js && node --check media/interview.js && node --check media/view.js"
   },
   "contributes": {
     "commands": [
