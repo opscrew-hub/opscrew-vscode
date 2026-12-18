@@ -8,3 +8,6 @@
 !README.md
 !CHANGELOG.md
 !package.json
+!node_modules/yaml/dist/**/*.js
+!node_modules/yaml/package.json
+!node_modules/yaml/LICENSE

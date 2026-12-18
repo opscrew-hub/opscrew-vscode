@@ -5,6 +5,7 @@ const { randomBytes } = require("node:crypto");
 const project = require("./project");
 const engine = require("./engine");
 const interview = require("./interview");
+const design = require("./design");
 const { isDeepStrictEqual } = require("node:util");
 
 const recentKey = "projects.v1",
@@ -18,6 +19,7 @@ function markup(webview, uri) {
  <main id="app" aria-label="OpsCrew projects"></main>
  <script nonce="${nonce}" src="${uri("fields.js")}"></script>
  <script nonce="${nonce}" src="${uri("interview.js")}"></script>
+ <script nonce="${nonce}" src="${uri("design.js")}"></script>
  <script nonce="${nonce}" src="${uri("view.js")}"></script>
  </body></html>`;
 }
@@ -61,6 +63,7 @@ function controller(vscode, context) {
       note,
       sample,
       disabled: !permitted(),
+      comparison: permitted() ? comparison?.panel : undefined,
       interview: permitted() ? draft?.panel : undefined,
       project: sample ? "Harbor Studio" : root ? path.basename(root) : "",
       projects: roots.map((p, index) => ({
@@ -254,6 +257,124 @@ function controller(vscode, context) {
     sessions.set(terminal, root);
     terminal.show();
     note = "Review the terminal, then refresh to see the new files.";
+  }
+  let comparison;
+  async function compareDesigns() {
+    if (!model || !project.guide(files).some((s) => s.id === "design" && s.state !== "waiting"))
+      return;
+    const id = randomBytes(12).toString("hex");
+    const destination = project.paths(app, env).design;
+    if (sample) {
+      comparison = { panel: { id, destination, ...design.present(design.sample, "hetzner") } };
+      return;
+    }
+    const snap = selections(),
+      owner = view;
+    if (!targetAvailable()) throw Error("Close the current OpsCrew task and refresh first.");
+    const file = await pickBuild();
+    if (!file || !still(snap) || owner !== view) return;
+    const node = await engine.nodeBinary(),
+      target = { root, app, env, node, file };
+    const detail = [
+      root,
+      "App · " + app + "   /   Environment · " + env,
+      file,
+      "Load estimates for the saved requirements. OpsCrew can check pricing online. The sidebar does not forward cloud credentials from your shell. No plan will be saved.",
+    ].join("\n\n");
+    if (
+      (await ui.showInformationMessage(
+        "Compare deployment options?",
+        { modal: true, detail },
+        "Load estimates",
+      )) !== "Load estimates" ||
+      !still(snap) ||
+      owner !== view
+    )
+      return;
+    const baseline = await design.snapshot(root, app, env);
+    if (!still(snap) || owner !== view || !targetAvailable()) return;
+    const quote = design.present(await engine.designOptions(target), baseline.provider);
+    if (!still(snap) || owner !== view || !targetAvailable()) return;
+    comparison = { target, baseline, owner, quote, panel: { id, destination, ...quote } };
+  }
+  async function chooseDesign(msg) {
+    const active = comparison;
+    if (!active || msg.id !== active.panel.id || active.panel.blocked) return;
+    const option = active.panel.options.find((o) => o.id === msg.optionId && o.selectable);
+    if (!option) return;
+    if (sample) {
+      files.push({ id: "design", title: "Deployment plan", file: "plan.yaml" });
+      comparison = undefined;
+      note = "Sample selected · " + option.title + ". No plan was written.";
+      return;
+    }
+    const { target, panel, baseline, quote, owner } = active;
+    const snap = selections();
+    const current = () =>
+      comparison === active &&
+      still(snap) &&
+      targetAvailable() &&
+      view === owner &&
+      target.root === root &&
+      target.app === app &&
+      target.env === env &&
+      store.get(buildKey) === target.file;
+    const unchanged = async () =>
+      current() &&
+      isDeepStrictEqual(baseline, await design.snapshot(target.root, target.app, target.env)) &&
+      current();
+    if (!current()) return;
+    const detail = [
+      root,
+      "App · " + app + "   /   " + env + "   /   " + panel.provider,
+      option.title + " · " + option.location + " · " + option.id,
+      option.monthly + " per month · " + option.tax + " · " + option.fit,
+      option.pricing,
+      panel.destination,
+      "OpsCrew will recheck the choices and write the selected plan. It will not provision resources or deploy the app.",
+    ].join("\n\n");
+    if (
+      (await ui.showWarningMessage(
+        baseline.plan ? "Update the existing deployment plan?" : "Save this deployment plan?",
+        { modal: true, detail },
+        "Save plan",
+      )) !== "Save plan" ||
+      !current()
+    )
+      return;
+    const stale = () => {
+      panel.blocked = true;
+      note = "Files or prices changed. Load a fresh comparison before saving.";
+    };
+    if (!(await unchanged())) return stale();
+    const next = design.present(await engine.designOptions(target), baseline.provider);
+    if (!isDeepStrictEqual(next, quote) || !(await unchanged())) return stale();
+    let outcome;
+    try {
+      const saved = await engine.selectDesign(target, option.id, unchanged);
+      const after = await design.snapshot(target.root, target.app, target.env);
+      const finalOption = design.present({ options: [saved.chosen] }, baseline.provider).options[0];
+      outcome =
+        saved.file === panel.destination &&
+        saved.id === option.id &&
+        after.plan !== null &&
+        after.plan !== baseline.plan &&
+        finalOption.monthly === option.monthly &&
+        finalOption.location === option.location;
+    } catch {
+      outcome = false;
+    }
+    if (!current()) return;
+    if (!outcome) {
+      panel.blocked = true;
+      note =
+        "Could not confirm the saved choice. Close this comparison and inspect Files before retrying.";
+      return;
+    }
+    comparison = undefined;
+    await refresh(false);
+    note =
+      "Saved " + panel.destination + " · " + option.monthly + " per month. No deployment started.";
   }
   let draft;
   function targetAvailable() {
@@ -458,12 +579,19 @@ function controller(vscode, context) {
     if (busy || (msg.revision !== undefined && msg.revision !== revision)) return;
     if (msg.type === "guide") return guide();
     if (
-      ["interview", "saveInterview", "cancelInterview"].includes(msg.type) &&
+      [
+        "interview",
+        "saveInterview",
+        "cancelInterview",
+        "compareDesigns",
+        "chooseDesign",
+        "closeDesign",
+      ].includes(msg.type) &&
       msg.revision !== revision
     )
       return;
     if (!permitted()) {
-      draft = undefined;
+      draft = comparison = undefined;
       send();
       return;
     }
@@ -495,8 +623,37 @@ function controller(vscode, context) {
           return;
         }
       }
+      if (comparison && msg.type !== "chooseDesign") {
+        if (msg.type === "run" && msg.value !== "design") return;
+        if (
+          ![
+            "closeDesign",
+            "refresh",
+            "add",
+            "app",
+            "env",
+            "select",
+            "exitDemo",
+            "run",
+            "engine",
+            "inventory",
+          ].includes(msg.type)
+        )
+          return;
+        comparison = undefined;
+        if (msg.type === "closeDesign") {
+          await refresh(false);
+          return;
+        }
+      }
       const i = msg.index;
       switch (msg.type) {
+        case "compareDesigns":
+          await compareDesigns();
+          break;
+        case "chooseDesign":
+          await chooseDesign(msg);
+          break;
         case "interview":
           await startInterview();
           break;
@@ -598,7 +755,7 @@ function controller(vscode, context) {
       next.onDidDispose(() => {
         if (view === next) {
           view = undefined;
-          draft = undefined;
+          draft = comparison = undefined;
         }
       });
       webview.html = markup(webview, (file) =>

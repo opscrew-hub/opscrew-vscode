@@ -154,4 +154,32 @@ async function withMcp(file, projectDir, node, launch, read) {
   }
 }
 
-module.exports = { installations, nodeBinary, readOpsCrew, interviewQuestions, childEnv };
+async function designOptions({ file, root, node, app, env }) {
+  scope(app, env);
+  return withMcp(file, root, node, spawn, (call) =>
+    call("opscrew_design_options", { projectDir: root, app, environment: env }),
+  );
+}
+async function selectDesign({ file, root, node, app, env }, optionId, stillCurrent) {
+  scope(app, env);
+  if (!/^[a-z0-9][a-z0-9._-]{0,119}$/i.test(optionId)) throw Error("Invalid design.");
+  return withMcp(file, root, node, spawn, async (call) => {
+    if (!(await stillCurrent())) throw Error("Project changed.");
+    const result = await call("opscrew_select_design", {
+      projectDir: root,
+      app,
+      environment: env,
+      optionId,
+    });
+    return { id: result.chosen?.id, file: result.planFile, chosen: result.chosen };
+  });
+}
+module.exports = {
+  designOptions,
+  selectDesign,
+  installations,
+  nodeBinary,
+  readOpsCrew,
+  interviewQuestions,
+  childEnv,
+};

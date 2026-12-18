@@ -567,3 +567,104 @@ summary svg:first-child,
     border: 1px solid ButtonText;
   }
 }
+
+.comparison {
+  overflow-wrap: anywhere;
+}
+.comparison h1 {
+  font-size: 1.32rem;
+  outline: none;
+}
+.comparison > .row {
+  margin-top: 9px;
+}
+.comparison .scope-line {
+  color: var(--ink);
+  margin-bottom: 2px;
+}
+.comparison small {
+  display: block;
+}
+.comparison .caption {
+  margin: 9px 0;
+}
+.option-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 255px), 1fr));
+  gap: 10px;
+  margin: 13px 0;
+}
+.option-card {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  min-width: 0;
+  background: var(--vscode-editor-background, #262628);
+  display: flex;
+  flex-direction: column;
+}
+.vscode-light .option-card {
+  background: var(--vscode-editor-background, white);
+}
+.option-card:has(.pick) {
+  border-color: var(--gold);
+}
+.option-card .pick,
+.option-card .price {
+  color: var(--gold);
+}
+.option-card .pick {
+  font-weight: 600;
+  margin-bottom: 5px;
+}
+.option-card .price {
+  font-size: 1.4rem;
+  letter-spacing: -0.35px;
+}
+.option-card > .row {
+  margin: 7px 0 2px;
+  flex-wrap: wrap;
+}
+.option-card .specs {
+  margin: 10px 0 0;
+  padding: 8px 0;
+  border-block: 1px solid var(--line);
+}
+.option-card summary::after {
+  content: "+";
+  margin-left: auto;
+  color: var(--gold);
+}
+.option-card details[open] summary::after {
+  content: "−";
+}
+.option-card summary {
+  display: flex;
+  padding: 9px 0;
+  cursor: pointer;
+  font-weight: 600;
+}
+.option-card details .row {
+  font-size: 0.92rem;
+  padding: 4px 0;
+}
+.option-card details strong {
+  flex: none;
+}
+.option-card ul {
+  margin: 0 0 14px;
+  padding-inline-start: 15px;
+}
+.option-card li {
+  margin-top: 6px;
+}
+.option-card .secondary {
+  margin-top: auto;
+  border-color: var(--vscode-focusBorder, var(--gold));
+}
+@media (forced-colors: active) {
+  .option-card,
+  .option-card:has(.pick) {
+    border-color: ButtonText;
+  }
+}

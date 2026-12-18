@@ -329,3 +329,83 @@ test("unknown completion requires inspection before any retry", async (t) => {
   await send();
   assert.equal(save.mock.callCount(), 1);
 });
+
+const design = require("../src/design");
+async function comparing(t) {
+  const setup = await panel(t);
+  const { root, c, api, log } = setup;
+  await write(root, "opscrew/SECURITY_SCAN.md");
+  await write(root, "opscrew/architecture.json", "{}");
+  await write(root, "opscrew/requirements.yaml", "provider: hetzner");
+  const current = () => log.states.at(-1);
+  const click = (type, extra = {}) => c.handle({ type, revision: current().revision, ...extra });
+  api.window.showInformationMessage = async () => "Load estimates";
+  api.window.showWarningMessage = async () => "Save plan";
+  const preview = t.mock.method(engine, "designOptions", async () =>
+    structuredClone(design.sample),
+  );
+  const select = t.mock.method(engine, "selectDesign", async (target, id, check) => {
+    assert.equal(id, "medium");
+    assert.equal(target.env, "prod");
+    assert.equal(await check(), true);
+    await write(root, "opscrew/plan.yaml", "provider: hetzner");
+    return { file: "opscrew/plan.yaml", id, chosen: design.sample.options[1] };
+  });
+  await click("refresh");
+  await click("compareDesigns");
+  const id = current().comparison.id;
+  const choose = (optionId = "medium") => click("chooseDesign", { id, optionId });
+  return { ...setup, current, choose, preview, select, click };
+}
+test("saving the second option is explicit, scoped and single-use", async (t) => {
+  const { select, choose, current, api, log } = await comparing(t);
+  await choose("injected");
+  assert.equal(select.mock.callCount(), 0);
+  api.window.showWarningMessage = async () => undefined;
+  await choose();
+  assert.ok(current().comparison);
+  assert.equal(select.mock.callCount(), 0);
+  api.window.showWarningMessage = async () => "Save plan";
+  await Promise.all(Array.from({ length: 10 }, () => choose()));
+  assert.equal(select.mock.callCount(), 1);
+  assert.equal(current().comparison, undefined);
+  assert.equal(current().steps.find((s) => s.state === "current").id, "review");
+  assert.equal(log.terminals.length, 0);
+});
+test("a stale quote cannot be saved after its price changes", async (t) => {
+  const { preview, select, choose, current } = await comparing(t);
+  preview.mock.mockImplementation(async () => {
+    const raw = structuredClone(design.sample);
+    raw.options[1].cost.monthly.amount += 1;
+    return raw;
+  });
+  await choose();
+  assert.equal(current().comparison.blocked, true);
+  assert.equal(select.mock.callCount(), 0);
+});
+test("a changed plan prevents a fresh quote or write", async (t) => {
+  const { root, select, choose, preview, current } = await comparing(t);
+  await write(root, "opscrew/plan.yaml", "edited by a teammate");
+  await choose();
+  assert.equal(preview.mock.callCount(), 1);
+  assert.equal(select.mock.callCount(), 0);
+  assert.equal(current().comparison.blocked, true);
+});
+test("closing the comparison invalidates old selection messages", async (t) => {
+  const { select, choose, click } = await comparing(t);
+  await click("closeDesign");
+  await click("compareDesigns");
+  await choose();
+  assert.equal(select.mock.callCount(), 0);
+});
+test("a failed acknowledgement never silently retries a design", async (t) => {
+  const { select, choose, current } = await comparing(t);
+  select.mock.mockImplementation(async () => {
+    throw Error("private");
+  });
+  await choose();
+  await choose();
+  assert.equal(select.mock.callCount(), 1);
+  assert.ok(current().comparison.blocked);
+  assert.ok(!JSON.stringify(current()).includes("private"));
+});

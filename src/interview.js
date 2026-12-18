@@ -272,4 +272,11 @@ const sample = {
     ),
   ],
 };
-module.exports = { fields, validate, snapshot, save, sample };
+module.exports = {
+  isCloudProvider: (value) => supported.has(value),
+  fields,
+  validate,
+  snapshot,
+  save,
+  sample,
+};

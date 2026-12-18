@@ -193,6 +193,13 @@ function workflow() {
             ? button("Preview next step", "preview", "text")
             : button("Interview in terminal", () => send("run", { value: "interview" }), "text"),
         );
+      } else if (s.id === "design") {
+        content.append(button("Compare options", "compareDesigns", "primary", "arrow"));
+        content.append(
+          data.sample
+            ? button("Preview next step", "preview", "text")
+            : button("Design in terminal", () => send("run", { value: "design" }), "text"),
+        );
       } else if (data.sample) {
         content.append(
           button(
@@ -300,6 +307,8 @@ function files() {
     const rerun = data.steps.filter((s) => s.state === "done");
     if (rerun.length) area.append(el("h2", "", "Update files"));
     for (const s of rerun) {
+      if (s.id === "design")
+        area.append(button("Compare options", "compareDesigns", "text", "reload"));
       if (s.id === "interview")
         area.append(button("Edit shared requirements", "interview", "text", "reload"));
       area.append(
@@ -333,6 +342,10 @@ function render() {
     return;
   }
   resetInterview();
+  if (data.comparison) {
+    renderDesign(data.comparison);
+    return;
+  }
   projectHeader();
   if (tab === "Workflow") workflow();
   else if (tab === "Files") files();

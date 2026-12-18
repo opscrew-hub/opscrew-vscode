@@ -7,7 +7,7 @@ Open the OpsCrew sidebar to see what a project already has, which step comes nex
 <p>
   <img width="245" src="docs/workflow.png" alt="OpsCrew sample project with the current requirements step expanded">
   <img width="245" src="docs/interview.png" alt="Guided interview with keyboard-accessible traffic estimates">
-  <img width="245" src="docs/inventory.png" alt="OpsCrew sample inventory showing staging, production and one build runner">
+  <img width="245" src="docs/comparison.png" alt="Deployment options with monthly estimates and budget fit">
 </p>
 
 ## Try it
@@ -35,16 +35,16 @@ Inventory runs the selected OpsCrew MCP server over local stdio and requests onl
 
 ## Roadmap
 
-The [CLI-to-GUI roadmap](specs/roadmap.md) starts with a [guided requirements interview](specs/001-gui-interview/spec.md). This branch implements the first cloud interview. Existing servers, Portainer, hosting accounts and apps with additional component questions still use the terminal.
+The [CLI-to-GUI roadmap](specs/roadmap.md) starts with a [guided requirements interview](specs/001-gui-interview/spec.md). The sidebar now supports the cloud interview and [design comparison](specs/002-design-comparison/spec.md). Existing servers, Portainer, hosting accounts and apps with additional component questions still use the terminal.
 
 ## Development
 
-Use a current Node.js LTS. No runtime dependencies are required. Open this repository in VS Code and press F5 to start an Extension Development Host.
+Use a current Node.js LTS. Install locked dependencies with `npm ci`. The YAML parser checks the effective provider before any design request. Open this repository in VS Code and press F5 to start an Extension Development Host.
 
 ```sh
 npm run check
 npm test
-npx --yes @vscode/vsce@3.9.2 package --no-dependencies
+npx --yes @vscode/vsce@3.9.2 package
 ```
 
 The tests use disposable directories, synthetic inventory and a mocked editor. They require no provider credentials or running servers.

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0 · Preview
+
+- Compare cloud designs with monthly costs, resources, budget fit and trade-offs.
+- Recheck the choices, app, environment and existing files before saving a plan.
+- Try the sample designs with no network calls or writes.
+
 ## 0.2.0 · Preview
 
 - Complete a cloud requirements interview in the sidebar or try it with a sample app.
