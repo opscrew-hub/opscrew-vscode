@@ -23,11 +23,11 @@ Under **Project files**, choose **Review planned files** below a saved deploymen
 
 | View | What you can do |
 | --- | --- |
-| Workflow | Run an offline scan, see which checks were skipped, analyze the app without a model, answer the interview, compare designs and review the plan. |
+| Workflow | Run an offline scan, see which checks were skipped, analyze the app without a model, answer the interview, compare designs, review the plan and plan the infrastructure without changing it. |
 | Inventory | Browse apps and environments. Load local OpsCrew records for deployment targets, sources, runners and recorded deployment state. |
 | Files | Open reports and plans in the editor. Review planned file diffs, prepare changes and open the pull request. Repeat completed steps after reviewing the proposed command. |
 
-The sidebar focuses on planning. A checkmark means a file is present. A recorded deployment can be partial or stale. Neither is a live health check. The sidebar has no apply, destroy or server management action. It never commits or pushes by itself. The regular OpsCrew approval flow remains responsible for infrastructure changes.
+The sidebar focuses on planning. A checkmark means a file is present. A recorded deployment can be partial or stale. Neither is a live health check. The sidebar can plan infrastructure and show the saved plan, but it has no apply, destroy or server management action. It never commits or pushes by itself. The regular OpsCrew approval flow remains responsible for infrastructure changes.
 
 ## Local integration
 

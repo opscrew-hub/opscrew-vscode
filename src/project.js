@@ -203,6 +203,9 @@ function argumentsFor(action, app, environment) {
       return ["adapt", ...which, "--env", environment, "--no-push"];
     case "pullRequest":
       return ["adapt", ...which, "--env", environment, "--no-ai"];
+    // Plans and runs the policy checks only. Never --approve, --confirm or --yes.
+    case "planInfra":
+      return ["provision", ...which, "--env", environment, "--plan-only"];
     default:
       throw Error("Unsupported workflow action.");
   }

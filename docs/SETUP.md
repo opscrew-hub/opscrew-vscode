@@ -77,6 +77,18 @@ Under **Files**, choose **Review planned files** below the deployment plan. The 
 
 **Open pull request** appears only on OpsCrew's prepared branch while its commit is not yet pushed. It runs `opscrew adapt --no-ai`, which pushes the commit and opens the pull request, asking before each step. To reject a change, decline the commit in the terminal or discard it in Source Control. The sidebar never commits, pushes or discards anything itself.
 
+## Plan and review infrastructure
+
+Once a deployment plan exists, the **Workflow** tab shows an **Infrastructure** card. **Plan infrastructure** runs `opscrew provision --plan-only` in a terminal after you review the command. OpsCrew reads your cloud and GitHub with the credentials in that terminal's environment, writes the generated infrastructure files and a saved plan under `.opscrew`, prints the plan hash and changes nothing.
+
+The card then shows the newest saved plan for the selected app and environment: how many resources it creates, updates, replaces and deletes, whether it deletes or replaces anything, failed policy checks and the first characters of its hash. **Review changes** lists failed policies first, then each resource change. The list is read-only and searchable.
+
+- **Already applied** means OpsCrew recorded applying this plan.
+- **Superseded** means a newer plan of the same kind exists.
+- **Plan again** means the deployment plan changed after this plan was made.
+
+Applying is not available in the sidebar. Run OpsCrew in your terminal, which shows the plan and asks you to approve its exact hash. The sidebar reads only the summary fields of saved plans and never shows the full plan data.
+
 ## Understand the inventory
 
 Choose **Inventory → Load inventory**. The dialog identifies the local project and the selected OpsCrew installation. Accept only if you trust both. The extension starts the local MCP process and allows three read-only requests.

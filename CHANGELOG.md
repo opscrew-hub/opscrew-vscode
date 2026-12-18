@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0 · Preview
+
+- Plan the infrastructure from the sidebar. OpsCrew runs `provision --plan-only` in a reviewed terminal and changes nothing.
+- See the newest saved plan in the Workflow tab: resources to create, update, replace and delete, failed policy checks and a short hash.
+- Review every resource change and failed policy in a searchable, read-only list. Applied, superseded and outdated plans are labelled.
+- Applying stays in OpsCrew's terminal flow.
+
 ## 0.6.0 · Preview
 
 - See a native VS Code diff for each planned file OpsCrew has prepared, compared with the default branch or the last commit. Files with no change open their plan entry.

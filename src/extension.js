@@ -9,6 +9,7 @@ const design = require("./design");
 const checks = require("./checks");
 const changes = require("./changes");
 const diffs = require("./diffs");
+const infra = require("./infra");
 const { isDeepStrictEqual } = require("node:util");
 
 const previewScheme = "opscrew-preview";
@@ -43,6 +44,37 @@ const sampleFiles = {
     'CMD ["node", "dist/server.js"]',
     "",
   ].join("\n"),
+};
+
+const sampleInfra = {
+  invalid: 0,
+  plans: [
+    {
+      kind: "Infrastructure",
+      status: "ready",
+      hash: "5a3c0e9d27b14f6e8c2a9b0d1e4f7a6c3b8d2e5f9a0c1b4d7e6f3a2b9c8d5e1f",
+      created: "2026-12-18T09:30:00.000Z",
+      counts: { create: 4, update: 1, delete: 0, replace: 1 },
+      destroy: true,
+      changes: [
+        { address: "hcloud_server.app", type: "hcloud_server", action: "create" },
+        { address: "hcloud_volume.data", type: "hcloud_volume", action: "create" },
+        { address: "hcloud_primary_ip.app", type: "hcloud_primary_ip", action: "create" },
+        { address: "cloudflare_record.app", type: "cloudflare_record", action: "create" },
+        { address: "hcloud_firewall.app", type: "hcloud_firewall", action: "replace" },
+        { address: "hcloud_ssh_key.deploy", type: "hcloud_ssh_key", action: "update" },
+      ],
+      more: 0,
+      failed: [
+        {
+          title: "Backups enabled",
+          severity: "medium",
+          message: "Scheduled snapshots are off for the data volume.",
+        },
+      ],
+      passed: 11,
+    },
+  ],
 };
 
 // Read-only Git access through VS Code's built-in Git extension. The extension
@@ -123,7 +155,8 @@ function controller(vscode, context) {
     busy = false,
     note = "",
     sample = false,
-    pullRequest = false;
+    pullRequest = false,
+    plans;
   let revision = 0;
   let roots = [];
   const permitted = () => ws.isTrusted && !vscode.env.remoteName;
@@ -170,12 +203,14 @@ function controller(vscode, context) {
       runners: model?.runners || [],
       loaded: !!model?.loaded,
       pullRequest: permitted() && !sample && pullRequest,
+      infrastructure: permitted() ? infraSummary() : undefined,
     };
     void view.webview.postMessage(state);
   };
   async function refresh(reset = true) {
     roots = projects();
     pullRequest = false;
+    plans = undefined;
     if (!permitted()) {
       root = model = undefined;
       files = [];
@@ -206,6 +241,27 @@ function controller(vscode, context) {
       "prod";
     files = await project.reports(root, app, env);
     pullRequest = await pullRequestReady();
+    if (files.some((f) => f.id === "design")) plans = await infra.read(root, app, env);
+  }
+  // What the card shows: the newest plan's summary, never addresses or messages.
+  function infraSummary() {
+    const source = sample ? (files.some((f) => f.id === "design") ? sampleInfra : undefined) : plans;
+    if (!source) return;
+    const [latest] = source.plans;
+    return {
+      total: source.plans.length,
+      invalid: source.invalid,
+      latest: latest && {
+        kind: latest.kind,
+        status: latest.status,
+        created: latest.created,
+        counts: latest.counts,
+        destroy: latest.destroy,
+        failed: latest.failed.length,
+        severe: latest.failed.filter((f) => ["critical", "high"].includes(f.severity)).length,
+        hash: latest.hash.slice(0, 12),
+      },
+    };
   }
   // Offer the pull request only on the app's OpsCrew branch whose last commit
   // is OpsCrew's own and not yet on its upstream. Core checks again.
@@ -439,6 +495,95 @@ function controller(vscode, context) {
       preview: true,
       selection: new vscode.Range(doc.positionAt(item.start), doc.positionAt(item.end)),
     });
+  }
+  const actionWords = {
+    create: ["diff-added", "create"],
+    update: ["diff-modified", "update in place"],
+    replace: ["arrow-swap", "replace (delete, then create)"],
+    delete: ["diff-removed", "delete"],
+  };
+  const statusWords = {
+    ready: "Ready for review",
+    applied: "Already applied",
+    superseded: "Superseded by a newer plan",
+    outdated: "The deployment plan changed since. Plan again.",
+  };
+  // Read-only, searchable list of one saved plan: failed policies first.
+  async function reviewInfra() {
+    const source = sample ? sampleInfra : plans;
+    if (!source?.plans.length || !files.some((f) => f.id === "design")) return;
+    const snap = selections();
+    let plan = source.plans[0];
+    if (source.plans.length > 1) {
+      const chosen = await ui.showQuickPick(
+        source.plans.map((p) => ({
+          label: p.kind + " · " + new Date(p.created).toLocaleString(),
+          description: statusWords[p.status],
+          detail: "Hash " + p.hash,
+          plan: p,
+        })),
+        { title: "OpsCrew · Saved infrastructure plans · " + app + " / " + env },
+      );
+      if (!chosen || (!sample && !still(snap))) return;
+      plan = chosen.plan;
+    }
+    const separator = vscode.QuickPickItemKind?.Separator ?? -1;
+    const items = [];
+    if (plan.failed.length)
+      items.push({ label: "Failed policy checks", kind: separator });
+    for (const rule of plan.failed)
+      items.push({
+        label: "$(warning) " + rule.title,
+        description: rule.severity,
+        detail: rule.message,
+      });
+    items.push({ label: "Resource changes", kind: separator });
+    for (const change of plan.changes) {
+      const [glyph, words] = actionWords[change.action];
+      items.push({ label: "$(" + glyph + ") " + change.address, description: words + " · " + change.type });
+    }
+    if (!plan.changes.length) items.push({ label: "No resource changes" });
+    if (plan.more)
+      items.push({ label: plan.more + " more changes", detail: "Run the plan in a terminal to see every change." });
+    await ui.showQuickPick(items, {
+      title: "OpsCrew · " + plan.kind + " plan · " + app + " / " + env,
+      placeHolder:
+        statusWords[plan.status] +
+        " · " +
+        plan.passed +
+        " checks passed · hash " +
+        plan.hash.slice(0, 12) +
+        " · read-only",
+      matchOnDescription: true,
+      matchOnDetail: true,
+    });
+  }
+  async function planInfra() {
+    if (!root || sample || !model || !permitted() || !files.some((f) => f.id === "design")) return;
+    if (!targetAvailable()) throw Error("Finish or close the active OpsCrew task for this project first.");
+    const snap = selections();
+    const file = await pickBuild();
+    if (!file || !still(snap)) return;
+    const node = await engine.nodeBinary();
+    const args = project.argumentsFor("planInfra", app, env);
+    const ok = await ui.showWarningMessage(
+      "Plan infrastructure?",
+      {
+        modal: true,
+        detail: [
+          root,
+          "App · " + app + "   /   Environment · " + env,
+          file,
+          "opscrew " + args.join(" "),
+          "Reads your cloud and GitHub with the credentials in your terminal environment. Writes generated infrastructure files and a saved plan under .opscrew. Changes no infrastructure and applies nothing.",
+          "Run only in a project you trust. The terminal will show the plan and its hash.",
+        ].join("\n\n"),
+      },
+      "Open terminal",
+    );
+    if (ok !== "Open terminal" || !still(snap)) return;
+    if (!targetAvailable()) throw Error("Finish or close the active OpsCrew task for this project first.");
+    openTerminal("Plan infrastructure", file, node, args);
   }
   const adaptTexts = {
     prepare:
@@ -932,6 +1077,8 @@ function controller(vscode, context) {
         "plannedFiles",
         "prepareChanges",
         "pullRequest",
+        "planInfra",
+        "reviewInfra",
       ].includes(msg.type) &&
       msg.revision !== revision
     )
@@ -1092,6 +1239,12 @@ function controller(vscode, context) {
           break;
         case "pullRequest":
           await adapt("pullRequest");
+          break;
+        case "planInfra":
+          await planInfra();
+          break;
+        case "reviewInfra":
+          await reviewInfra();
           break;
         case "report":
           await openReport(msg.value);

@@ -667,3 +667,72 @@ test("the sample shows a planned diff without touching the project", async (t) =
   assert.deepEqual(log.terminals, []);
   assert.equal(log.opened.length, 0);
 });
+
+// Infrastructure plans: plan in a reviewed terminal, review read-only.
+test("planning infrastructure is reviewed and never approves", async (t) => {
+  const { log, api, send, root, c } = await planned(t);
+  assert.deepEqual(log.states.at(-1).infrastructure, { total: 0, invalid: 0, latest: undefined });
+  let detail;
+  api.window.showWarningMessage = async (m, o) => {
+    detail = o.detail;
+    return "Open terminal";
+  };
+  await send("planInfra");
+  const args = log.terminals[0].shellArgs;
+  assert.deepEqual(args, [path.join(root, "opscrew.js"), "provision", "--app", ".", "--env", "prod", "--plan-only"]);
+  assert.ok(!args.some((a) => ["--approve", "--confirm", "--yes"].includes(a)));
+  assert.match(detail, /Changes no infrastructure/);
+  await c.handle({ type: "reviewInfra", revision: log.states.at(-1).revision });
+  assert.equal(log.terminals.length, 1);
+});
+test("saved plans reach the sidebar as summaries and the review is read-only", async (t) => {
+  const { log, api, send, root, c } = await planned(t);
+  await write(
+    root,
+    ".opscrew/plans/2026-12-18T10-00-00-000Z.tfplan.json",
+    JSON.stringify({
+      planHash: "e".repeat(64),
+      createdAt: new Date(Date.now() + 60000).toISOString(),
+      changes: [{ address: "hcloud_server.app", type: "hcloud_server", action: "delete" }],
+      counts: { create: 0, update: 0, delete: 1, replace: 0 },
+      hasDestroy: true,
+      policy: [{ title: "Protect data", severity: "critical", passed: false, message: "Volume deleted." }],
+      planJson: { token: "hidden-value" },
+    }),
+  );
+  await c.handle({ type: "refresh" });
+  const card = log.states.at(-1).infrastructure;
+  assert.equal(card.latest.status, "ready");
+  assert.equal(card.latest.severe, 1);
+  assert.equal(card.latest.hash, "e".repeat(12));
+  assert.ok(!JSON.stringify(log.states).includes("hidden-value"));
+  assert.ok(!JSON.stringify(log.states).includes("hcloud_server.app"));
+  let shown;
+  api.window.showQuickPick = async (items, options) => {
+    shown = { items, options };
+  };
+  await send("reviewInfra");
+  assert.deepEqual(
+    shown.items.map((i) => i.label),
+    ["Failed policy checks", "$(warning) Protect data", "Resource changes", "$(diff-removed) hcloud_server.app"],
+  );
+  assert.match(shown.options.placeHolder, /read-only/);
+  assert.deepEqual(log.terminals, []);
+});
+test("the sample shows an infrastructure plan without running anything", async (t) => {
+  const { log, api, c } = await panel(t);
+  await c.handle({ type: "demo" });
+  assert.equal(log.states.at(-1).infrastructure, undefined);
+  await c.handle({ type: "preview" });
+  await c.handle({ type: "preview" });
+  const card = log.states.at(-1).infrastructure;
+  assert.equal(card.latest.destroy, true);
+  let items;
+  api.window.showQuickPick = async (list) => {
+    items = list;
+  };
+  await c.handle({ type: "reviewInfra", revision: log.states.at(-1).revision });
+  assert.ok(items.some((i) => /replace/.test(i.description || "")));
+  await c.handle({ type: "planInfra", revision: log.states.at(-1).revision });
+  assert.deepEqual(log.terminals, []);
+});

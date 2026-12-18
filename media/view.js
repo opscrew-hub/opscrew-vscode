@@ -236,6 +236,81 @@ function workflow() {
     el("p", "caption", "A check means a file exists. Review its contents before deploying."),
   );
   mount.append(area);
+  if (data.infrastructure) infrastructure(data.infrastructure);
+}
+const planStatus = {
+  ready: "Ready for review",
+  applied: "Already applied",
+  superseded: "Superseded by a newer plan",
+  outdated: "Deployment plan changed since. Plan again.",
+};
+function infrastructure(info) {
+  const area = el("section", "infra");
+  const latest = info.latest;
+  area.append(
+    row(
+      el("h2", "", "Infrastructure"),
+      el("small", latest?.status === "ready" ? "" : "alert", latest ? planStatus[latest.status] : "No plan yet"),
+    ),
+  );
+  if (latest) {
+    area.append(
+      el("p", "", latest.kind + " plan · " + new Date(latest.created).toLocaleString()),
+    );
+    const c = latest.counts;
+    const counts = el("ul", "counts");
+    for (const [n, words] of [
+      [c.create, "to create"],
+      [c.update, "to update"],
+      [c.replace, "to replace"],
+      [c.delete, "to delete"],
+    ])
+      counts.append(el("li", n && (words === "to delete" || words === "to replace") ? "alert" : "", n + " " + words));
+    area.append(counts);
+    if (latest.destroy)
+      area.append(el("p", "alert", "Deletes or replaces resources. Check each one before applying."));
+    if (latest.failed)
+      area.append(
+        el(
+          "p",
+          latest.severe ? "alert" : "",
+          latest.failed +
+            (latest.failed === 1 ? " policy check failed" : " policy checks failed") +
+            (latest.severe ? " · " + latest.severe + " high or critical" : ""),
+        ),
+      );
+    else area.append(el("p", "", "All policy checks passed."));
+    area.append(el("p", "caption", "Hash " + latest.hash + "…"));
+    area.append(button("Review changes", "reviewInfra", "primary", "file"));
+  } else {
+    area.append(
+      el(
+        "p",
+        "",
+        "Plan the infrastructure to see what OpsCrew would create, change or delete. Planning changes nothing.",
+      ),
+    );
+  }
+  if (info.invalid)
+    area.append(
+      el(
+        "p",
+        "alert",
+        info.invalid + (info.invalid === 1 ? " saved plan file" : " saved plan files") + " could not be read.",
+      ),
+    );
+  if (!data.sample)
+    area.append(
+      button(latest ? "Plan again in terminal" : "Plan infrastructure", "planInfra", latest ? "text" : "primary", "play"),
+    );
+  area.append(
+    el(
+      "p",
+      "caption",
+      "Applying stays in OpsCrew’s terminal flow, which asks you to approve the exact plan.",
+    ),
+  );
+  mount.append(area);
 }
 function inventory() {
   const area = el("section", "inventory");

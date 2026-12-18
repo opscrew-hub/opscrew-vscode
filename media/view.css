@@ -682,3 +682,20 @@ summary svg:first-child,
 .check-result .text {
   color: var(--ink);
 }
+
+.infra {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.infra .counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 6px 0;
+  padding: 0;
+  list-style: none;
+}
+.infra .primary {
+  margin-top: 6px;
+}
