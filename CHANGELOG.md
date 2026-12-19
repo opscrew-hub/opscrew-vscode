@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.0 · Preview
+
+- The interview in the sidebar covers every target OpsCrew offers: a server you have, your Portainer, a hosting account (once its credentials are saved), serverless and managed services, and apps with additional component questions. Each target's follow-up questions appear only when it is chosen.
+- A saved server or Portainer address stays out of the sidebar: leave the answer empty to keep it.
+- These targets save through OpsCrew in the Run card. Trusting a Portainer's certificate is a card with its fingerprint.
+- **Manage Credentials** accepts hosting-account credentials (`OPSCREW_HOSTING_*`, `OPSCREW_SFTP_*`).
+
 ## 0.14.0 · Preview
 
 - Set up a runner machine over SSH (the SSH agent or a key file's path, optional hardening and firewall), change its hardening or remove it. OpsCrew asks you to confirm the host key and approve each plan in the sidebar.

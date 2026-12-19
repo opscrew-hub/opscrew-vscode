@@ -38,7 +38,7 @@ test("apply arguments follow core's mapping of opscrew_plan's hashes", () => {
   assert.equal(runner.applyArguments({ planHash: h("a"), runnerHostPlanHashes: "x" }), undefined);
 });
 
-test("only OpsCrew's two approval forms are shown", () => {
+test("only OpsCrew's approval forms and a Portainer's certificate are shown", () => {
   const form = (properties) => ({ mode: "form", message: "Approve?\x1b[31m\u202e", requestedSchema: { type: "object", properties } });
   assert.deepEqual(runner.parseAsk(form({ approve: { type: "boolean" } })), { message: "Approve?", phrase: null });
   assert.deepEqual(runner.parseAsk(form({ confirmation: { type: "string", title: 'Type "harbor" to approve' } })), {
@@ -50,6 +50,25 @@ test("only OpsCrew's two approval forms are shown", () => {
   assert.equal(runner.parseAsk(form({ confirmation: { type: "string", title: "Your token" } })), undefined);
   assert.equal(runner.parseAsk({ mode: "url", message: "x", url: "https://example.com" }), undefined);
   assert.equal(runner.parseAsk(null), undefined);
+  // A Portainer's certificate fingerprint: a yes/no trust answer, shown like an approval.
+  assert.deepEqual(runner.parseAsk(form({ trust: { type: "boolean" } })), { message: "Approve?", phrase: null, field: "trust" });
+  assert.equal(runner.parseAsk(form({ trust: { type: "string" } })), undefined);
+  assert.equal(runner.parseAsk(form({ trust: { type: "boolean" }, approve: { type: "boolean" } })), undefined);
+});
+
+test("interview answers are plain values by id, and hosting credentials are known names", () => {
+  const save = (answers) => runner.toolArguments("opscrew_save_requirements", { answers });
+  assert.deepEqual(save({ provider: "own", "server.host": "203.0.113.7", budgetMonthly: { amount: 14, currency: "EUR" }, "server.home": false }), {
+    answers: { provider: "own", "server.host": "203.0.113.7", budgetMonthly: { amount: 14, currency: "EUR" }, "server.home": false },
+  });
+  assert.throws(() => save({}));
+  assert.throws(() => save({ provider: "own\nnext" }));
+  assert.throws(() => save({ "--yes": true }));
+  assert.throws(() => save({ budgetMonthly: { amount: 14, currency: "GBP" } }));
+  assert.throws(() => save({ budgetMonthly: { amount: 14, currency: "EUR", extra: 1 } }));
+  assert.throws(() => save({ provider: { toString: "x" } }));
+  for (const name of ["OPSCREW_HOSTING_URL", "OPSCREW_HOSTING_USER", "OPSCREW_HOSTING_TOKEN", "OPSCREW_SFTP_HOST", "OPSCREW_SFTP_USER", "OPSCREW_SFTP_KEY"])
+    assert.ok(runner.knownCredentials.some((c) => c.name === name), name);
 });
 
 test("a plan run passes credentials only to its own process and reports cleaned progress", async () => {

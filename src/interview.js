@@ -20,37 +20,58 @@ const supported = new Set([
   "kamatera",
   "ovhcloud",
 ]);
-const types = {
-  appDir: "single-select",
-  expectedMonthlyUsers: "single-select",
-  budgetMonthly: "money",
-  provider: "single-select",
-  region: "single-select",
-  uptime: "single-select",
-  dataCriticality: "single-select",
-  domain: "text",
-  dnsProvider: "single-select",
-  signImages: "confirm",
-  deployTags: "single-select",
-  encryptData: "confirm",
-};
+// The kinds the sidebar's form shows. A question of another kind sends the user to the terminal.
+const kinds = new Set(["single-select", "text", "confirm", "money"]);
+// Fixed kinds for the questions the sidebar's own checks rely on.
+const types = { budgetMonthly: "money", provider: "single-select", domain: "text", dnsProvider: "single-select" };
 const required = ["expectedMonthlyUsers", "budgetMonthly", "provider", "region", "uptime"];
 const unsupported =
-  "Use the terminal interview for this app. The sidebar supports standard cloud servers without extra component or host questions.";
-function fields(raw) {
+  "Use the terminal interview for this app: OpsCrew asks a question the sidebar can't show yet.";
+// Text answers checked as a domain; every other text answer is one line OpsCrew validates.
+const domainIds = new Set(["domain", "hosting.hostname"]);
+// The follow-ups for a hosting account: only the hostname for a panel, five answers over SFTP.
+function hostingQuestions(reach) {
+  const text = (id, prompt, help, extra = {}) => ({ id, kind: "text", prompt, help, required: true, ...extra });
+  const out = [
+    text(
+      "hosting.hostname",
+      "Which hostname should the app answer on?",
+      reach === "panel"
+        ? "A new subdomain of one of the account's domains, or a domain of yours the account doesn't serve yet."
+        : "The hostname you point at the app's folder in your host's panel.",
+    ),
+  ];
+  if (reach === "sftp")
+    out.push(
+      text("hosting.port", "Which port does the host take SFTP on?", "Usually 22.", { default: "22" }),
+      text("hosting.folder", "Where should OpsCrew deploy?", "A folder outside the web root.", { default: "opscrew" }),
+      text("hosting.phpPath", "What is that folder's full path as PHP sees it?", "For example /home/user/opscrew."),
+      text(
+        "hosting.hostKey",
+        "What is the SHA-256 fingerprint of the host's SSH key?",
+        "Read it from your host's panel or support, as SHA256:…. Never copy one from anywhere else.",
+      ),
+    );
+  return out.map((q) => ({ ...q, when: { provider: "hosting" } }));
+}
+function fields(raw, reach) {
+  const extra = (list) => (list === undefined ? [] : list);
   if (
     !Array.isArray(raw?.questions) ||
     !Array.isArray(raw.componentQuestions) ||
-    raw.componentQuestions.length ||
+    !Array.isArray(extra(raw.serverQuestions)) ||
+    !Array.isArray(extra(raw.portainerQuestions)) ||
     typeof raw.prefilled !== "boolean"
   )
     throw Error(unsupported);
   const seen = new Set();
-  const questions = raw.questions.map((q) => {
+  const normalize = (q, when) => {
     if (
       !q ||
-      !Object.hasOwn(types, q.id) ||
-      types[q.id] !== q.kind ||
+      typeof q.id !== "string" ||
+      !/^[A-Za-z][A-Za-z0-9.-]{0,79}$/.test(q.id) ||
+      !kinds.has(q.kind) ||
+      (Object.hasOwn(types, q.id) && types[q.id] !== q.kind) ||
       seen.has(q.id) ||
       typeof q.prompt !== "string" ||
       !q.prompt ||
@@ -59,13 +80,16 @@ function fields(raw) {
       throw Error(unsupported);
     seen.add(q.id);
     const field = { id: q.id, kind: q.kind, prompt: q.prompt, required: q.required };
+    if (q.kind === "text") field.format = domainIds.has(q.id) ? "domain" : "line";
+    if (when) field.when = when;
     if (typeof q.help === "string") field.help = q.help;
     if (q.kind === "single-select") {
       if (!Array.isArray(q.options)) throw Error(unsupported);
       field.options = q.options
+        // localhost is for an environment beside prod, added from the Inventory tab.
         .filter(
           (o) =>
-            (q.id !== "provider" || supported.has(o.value)) &&
+            (q.id !== "provider" || (o.value !== "localhost" && (o.value !== "hosting" || !!reach))) &&
             (q.id !== "dnsProvider" || o.value !== "none"),
         )
         .map(({ label, value, hint }) => {
@@ -83,6 +107,13 @@ function fields(raw) {
         });
       if (!field.options.length) throw Error(unsupported);
     }
+    // A saved server or Portainer address stays out of the sidebar's page: leaving the answer
+    // empty keeps it, as OpsCrew's own interview does.
+    if ((q.id === "server.host" || q.id === "portainer.url") && q.default != null) {
+      field.required = false;
+      field.help = "Leave it empty to keep the saved address." + (field.help ? " " + field.help : "");
+      return field;
+    }
     // The CLI supplies a default DNS setting even without a domain.
     if (q.default != null && !(q.id === "dnsProvider" && q.default === "none")) {
       try {
@@ -92,11 +123,22 @@ function fields(raw) {
       }
     }
     return field;
-  });
+  };
+  const questions = [
+    ...raw.questions.map((q) => normalize(q)),
+    ...raw.componentQuestions.map((q) => normalize(q)),
+    ...extra(raw.serverQuestions).map((q) => normalize(q, { provider: "own" })),
+    ...extra(raw.portainerQuestions).map((q) => normalize(q, { provider: "portainer" })),
+  ];
   if (required.some((id) => !seen.has(id)) || seen.has("domain") !== seen.has("dnsProvider"))
     throw Error(unsupported);
+  const offersHosting = questions.find((q) => q.id === "provider")?.options.some((o) => o.value === "hosting");
+  if (offersHosting) questions.push(...hostingQuestions(reach).map((q) => normalize(q, q.when)));
   return questions;
 }
+// The providers OpsCrew saves through the CLI's answers file; the others save through OpsCrew's
+// MCP tool, which can ask to trust a Portainer's certificate in the sidebar.
+const savesInTerminalFlow = (answers) => supported.has(answers.provider);
 function validate(questions, input) {
   if (
     !input ||
@@ -278,5 +320,6 @@ module.exports = {
   validate,
   snapshot,
   save,
+  savesInTerminalFlow,
   sample,
 };

@@ -60,6 +60,22 @@ async function call(msg) {
     });
   }
   if (name === "opscrew_db_promote") dialog.push(name);
+  // Saving a Portainer's answers: OpsCrew asks to trust its certificate first.
+  if (name === "opscrew_save_requirements" && args.answers?.provider === "portainer") {
+    const answer = await ask({
+      mode: "form",
+      message: "OpsCrew connects to the user's Portainer for the first time. Its SHA-256 fingerprint is:\n\n    SHA256:fake",
+      requestedSchema: {
+        type: "object",
+        properties: { trust: { type: "boolean", title: "Trust this certificate", default: false } },
+        required: ["trust"],
+      },
+    });
+    return write({
+      id: msg.id,
+      result: { content: [{ type: "text", text: "Saved " + JSON.stringify({ args, answer }) }], structuredContent: { seen } },
+    });
+  }
   if (!dialog.includes(name)) {
     // The read-only checks: one progress line, then a report naming the tool and its arguments.
     progress(1, "Reading " + name.replace("opscrew_", ""));

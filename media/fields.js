@@ -1,8 +1,14 @@
 "use strict";
-// Shared by the sidebar and the host. The host always validates again before writing.
+// Shared by the sidebar and the host. The host always validates again before writing, and OpsCrew
+// validates every answer once more when it saves them.
 function checkAnswer(q, value) {
   if (q.kind === "text") {
     if ((value === undefined || value === "") && !q.required) return "";
+    if (q.format === "line") {
+      if (typeof value !== "string" || !value.trim() || value.length > 500 || /[\x00-\x1f\x7f]/.test(value))
+        throw Error("Enter an answer on one line.");
+      return value.trim();
+    }
     if (
       typeof value !== "string" ||
       value.length > 253 ||
@@ -25,7 +31,17 @@ function checkAnswer(q, value) {
     return value;
   throw Error("Choose an available option to continue.");
 }
+// Which questions apply to the answers so far: a question with `when` only for the answers it
+// names (an own server's, a Portainer's or a hosting account's follow-ups), the DNS question only
+// with a domain, whether the server is reachable only when it is not at home, and Portainer's
+// port only behind the user's own proxy.
 function applicable(questions, answers) {
-  return questions.filter((q) => q.id !== "dnsProvider" || !!answers.domain);
+  return questions.filter(
+    (q) =>
+      (!q.when || Object.entries(q.when).every(([id, value]) => answers[id] === value)) &&
+      (q.id !== "dnsProvider" || !!answers.domain) &&
+      (q.id !== "server.reachable" || answers["server.home"] !== true) &&
+      (q.id !== "portainer.port" || answers["portainer.web"] === "proxy"),
+  );
 }
 if (typeof module !== "undefined") module.exports = { checkAnswer, applicable };

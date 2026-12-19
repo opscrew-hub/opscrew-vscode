@@ -16,19 +16,88 @@ const answers = () => ({
   signImages: false,
   deployTags: "off",
 });
-test("Only supported questions and non-sensitive options reach the panel", () => {
+function everyTarget() {
   const raw = fixture();
-  raw.serverQuestions = [{ default: "private" }];
-  raw.portainerQuestions = [{ default: "private" }];
-  raw.questions.find((q) => q.id === "provider").options.push({ value: "own", label: "private" });
+  const provider = raw.questions.find((q) => q.id === "provider");
+  provider.options.push(
+    { value: "own", label: "A server you have" },
+    { value: "portainer", label: "Your Portainer" },
+    { value: "hosting", label: "Your hosting account" },
+    { value: "localhost", label: "This computer" },
+  );
+  raw.componentQuestions = [
+    { id: "keepExternalServices.postgres", kind: "confirm", prompt: "Keep your hosted Postgres?", required: false, default: true },
+    { id: "workerCommands.mailer", kind: "text", prompt: "What starts the mailer?", required: true },
+  ];
+  raw.serverQuestions = [
+    { id: "server.host", kind: "text", prompt: "Its address?", required: true, default: "203.0.113.9" },
+    { id: "server.home", kind: "confirm", prompt: "At home?", required: true, default: false },
+    { id: "server.reachable", kind: "confirm", prompt: "Reachable?", required: true },
+  ];
+  raw.portainerQuestions = [
+    { id: "portainer.web", kind: "single-select", prompt: "How visitors reach it?", required: true, options: [{ value: "proxy", label: "Your proxy" }, { value: "tunnel", label: "A tunnel" }] },
+    { id: "portainer.port", kind: "text", prompt: "Its port?", required: false },
+  ];
+  return raw;
+}
+test("Only supported questions and non-sensitive values reach the panel", () => {
+  const raw = everyTarget();
   raw.questions[0].extra = "private";
   const fields = interview.fields(raw);
+  // A saved server address never reaches the page: leaving it empty keeps it.
+  assert.ok(!JSON.stringify(fields).includes("203.0.113.9"));
   assert.ok(!JSON.stringify(fields).includes("private"));
+  assert.equal(fields.find((q) => q.id === "server.host").required, false);
+  // This computer is for an environment beside prod; a hosting account only once it is reachable.
+  const providers = fields.find((q) => q.id === "provider").options.map((o) => o.value);
+  assert.ok(providers.includes("own") && providers.includes("portainer"));
+  assert.ok(!providers.includes("localhost") && !providers.includes("hosting"));
+  assert.ok(!fields.some((q) => q.id.startsWith("hosting.")));
   assert.throws(() => interview.fields({ ...raw, componentQuestions: [{}] }));
+  assert.throws(() => interview.fields({ ...raw, questions: [...raw.questions, { id: "password", kind: "text" }] }));
   assert.throws(() =>
-    interview.fields({ ...raw, questions: [...raw.questions, { id: "password", kind: "text" }] }),
+    interview.fields({ ...raw, questions: [...raw.questions, { id: "tags", kind: "multi-select", prompt: "Tags?", required: false }] }),
   );
   assert.throws(() => interview.fields({ ...raw, questions: raw.questions.slice(2) }));
+});
+test("Follow-ups apply only to their target, and a hosting account adds its own", () => {
+  const { applicable } = require("../media/fields");
+  const fields = interview.fields(everyTarget(), "sftp");
+  const ids = (answers) => applicable(fields, answers).map((q) => q.id);
+  const cloud = ids({ provider: "hetzner" });
+  assert.ok(cloud.includes("keepExternalServices.postgres") && cloud.includes("workerCommands.mailer"));
+  assert.ok(!cloud.some((id) => /^(server|portainer|hosting)\./.test(id)));
+  assert.ok(ids({ provider: "own", "server.home": false }).includes("server.reachable"));
+  assert.ok(!ids({ provider: "own", "server.home": true }).includes("server.reachable"));
+  assert.ok(!ids({ provider: "portainer", "portainer.web": "tunnel" }).includes("portainer.port"));
+  assert.ok(ids({ provider: "portainer", "portainer.web": "proxy" }).includes("portainer.port"));
+  assert.deepEqual(
+    ids({ provider: "hosting" }).filter((id) => id.startsWith("hosting.")),
+    ["hosting.hostname", "hosting.port", "hosting.folder", "hosting.phpPath", "hosting.hostKey"],
+  );
+  assert.deepEqual(
+    interview.fields(everyTarget(), "panel").filter((q) => q.id.startsWith("hosting.")).map((q) => q.id),
+    ["hosting.hostname"],
+  );
+  // One-line answers: OpsCrew validates them; the sidebar refuses only what can't be one line.
+  const answers = {
+    expectedMonthlyUsers: "<1k",
+    budgetMonthly: { amount: 5, currency: "EUR" },
+    provider: "own",
+    region: "eu-central",
+    uptime: "standard",
+    domain: "",
+    signImages: false,
+    deployTags: "off",
+    "keepExternalServices.postgres": true,
+    "workerCommands.mailer": " node mailer.js ",
+    "server.host": "",
+    "server.home": true,
+  };
+  assert.equal(interview.validate(fields, answers)["workerCommands.mailer"], "node mailer.js");
+  assert.throws(() => interview.validate(fields, { ...answers, "workerCommands.mailer": "a\nb" }));
+  assert.equal(interview.savesInTerminalFlow(answers), false);
+  assert.equal(interview.savesInTerminalFlow({ provider: "hetzner" }), true);
 });
 test("Review rejects injected keys, invalid options, negative amounts and URL credentials", () => {
   const fields = interview.fields(fixture());

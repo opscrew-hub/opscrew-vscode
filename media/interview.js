@@ -48,7 +48,7 @@ function renderInterview(panel) {
           ? "Saved default"
           : "Suggested";
   const format = (q, v) => {
-    if (v === undefined || v === "") return "Decide later";
+    if (v === undefined || v === "") return q.id === "domain" ? "Decide later" : "Left empty";
     if (q.kind === "money") return v.amount + " " + v.currency;
     if (q.kind === "confirm") return v ? "Yes" : "No";
     return q.options?.find((o) => o.value === v)?.label || v;
@@ -166,8 +166,10 @@ function renderInterview(panel) {
       const input = el("input", "entry");
       input.type = money ? "number" : "text";
       input.autocomplete = "off";
-      input.placeholder = money ? "15" : "app.example.com";
-      input.setAttribute("aria-label", money ? "Monthly amount" : "Domain");
+      const line = field.format === "line";
+      input.placeholder = money ? "15" : line ? (typeof field.default === "string" ? field.default : "") : "app.example.com";
+      input.setAttribute("aria-label", money ? "Monthly amount" : line ? field.prompt : "Domain");
+      input.spellcheck = false;
       input.disabled = data.busy;
       input.value = money
         ? Number.isFinite(current?.amount)
@@ -254,6 +256,17 @@ function renderInterview(panel) {
           "text",
         ),
       );
+    if (field.format === "line" && !field.required && field.default === undefined)
+      form.append(
+        button(
+          "Leave empty",
+          () => {
+            update("");
+            advance();
+          },
+          "text",
+        ),
+      );
     if (field.id === "domain")
       form.append(
         button(
@@ -271,7 +284,7 @@ function renderInterview(panel) {
         el(
           "p",
           "caption",
-          "For an existing server, Portainer or another destination, start over in the terminal.",
+          "A server you have, your Portainer and a hosting account each get their own questions next. A hosting account is offered once its panel or SFTP details are saved under credentials.",
         ),
         terminal,
       );

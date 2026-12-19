@@ -322,9 +322,14 @@ function runCard(run) {
     const ask = el("div", "ask");
     ask.setAttribute("role", "group");
     ask.setAttribute("aria-label", "Approval request");
-    ask.append(el("h3", "", "OpsCrew asks for your approval"), el("pre", "message", run.ask.message));
+    ask.append(
+      el("h3", "", run.ask.trust ? "Check your Portainer's certificate" : "OpsCrew asks for your approval"),
+      el("pre", "message", run.ask.message),
+    );
     if (typed.ask !== run.ask.id) typed = { ask: run.ask.id, value: "" };
-    const approve = live(button("Approve", () => answer(run, true), "primary", "check"));
+    const approve = live(
+      button(run.ask.trust ? "Trust this certificate" : "Approve", () => answer(run, true), "primary", "check"),
+    );
     if (run.ask.phrase !== null) {
       const label = el("label", "confirm");
       label.append(el("span", "", "Type " + run.ask.phrase + " to approve"));

@@ -90,14 +90,24 @@ async function readOpsCrew(file, projectDir, node, launch = spawn) {
   );
 }
 
-async function interviewQuestions(file, projectDir, node, app, launch = spawn) {
+// The saved credentials let OpsCrew offer a hosting account and infer the provider from a token.
+async function interviewQuestions(file, projectDir, node, app, launch = spawn, credentials = {}) {
   scope(app, "prod");
-  return withMcp(file, projectDir, node, launch, (call) =>
-    call("opscrew_interview_questions", { projectDir, app }),
+  const { validCredential } = require("./runner");
+  const extra = {};
+  for (const [name, value] of Object.entries(credentials))
+    if (validCredential(name) && typeof value === "string" && value) extra[name] = value;
+  return withMcp(
+    file,
+    projectDir,
+    node,
+    launch,
+    (call) => call("opscrew_interview_questions", { projectDir, app }),
+    extra,
   );
 }
 
-async function withMcp(file, projectDir, node, launch, read) {
+async function withMcp(file, projectDir, node, launch, read, extra = {}) {
   if (
     !path.isAbsolute(file) ||
     path.basename(file) !== "opscrew.js" ||
@@ -106,7 +116,7 @@ async function withMcp(file, projectDir, node, launch, read) {
     throw new Error("Select a trusted OpsCrew dist/opscrew.js and a local repository.");
   }
   const proc = launch(node, [file, "mcp"], {
-    env: childEnv(process.env),
+    env: { ...childEnv(process.env), ...extra },
     cwd: os.homedir(),
     windowsHide: true,
     stdio: ["pipe", "pipe", "ignore"],

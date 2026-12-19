@@ -35,6 +35,9 @@ const credentialPrefixes = [
   // The add-on tokens OpsCrew reads: Grafana Cloud's access policy token and a Beszel hub's token.
   "OPSCREW_GRAFANA_CLOUD",
   "OPSCREW_BESZEL",
+  // A hosting account: its panel's address, user and token, or an SFTP host, user and key file.
+  "OPSCREW_HOSTING",
+  "OPSCREW_SFTP",
 ];
 const credentialPattern = new RegExp("^(" + credentialPrefixes.join("|") + ")_[A-Z0-9_]{1,60}$");
 const knownCredentials = [
@@ -60,6 +63,12 @@ const knownCredentials = [
   ["PORTAINER_API_KEY", "Portainer"],
   ["OPSCREW_GRAFANA_CLOUD_TOKEN", "Grafana Cloud add-on"],
   ["OPSCREW_BESZEL_TOKEN", "Beszel hub token"],
+  ["OPSCREW_HOSTING_URL", "Hosting panel address (cPanel, Plesk, DirectAdmin)"],
+  ["OPSCREW_HOSTING_USER", "Hosting panel user"],
+  ["OPSCREW_HOSTING_TOKEN", "Hosting panel API token"],
+  ["OPSCREW_SFTP_HOST", "SFTP host"],
+  ["OPSCREW_SFTP_USER", "SFTP user"],
+  ["OPSCREW_SFTP_KEY", "SFTP private key file path"],
 ].map(([name, label]) => ({ name, label }));
 const validCredential = (name) => typeof name === "string" && credentialPattern.test(name);
 
@@ -111,6 +120,8 @@ function parseAsk(params) {
   if (keys.length !== 1) return;
   const message = clean(params.message, 8000);
   if (keys[0] === "approve" && props.approve?.type === "boolean") return { message, phrase: null };
+  // Portainer's certificate: trusting it is the user's answer, shown like an approval.
+  if (keys[0] === "trust" && props.trust?.type === "boolean") return { message, phrase: null, field: "trust" };
   if (keys[0] === "confirmation" && props.confirmation?.type === "string") {
     const phrase = /^Type "(.{1,120})" to approve$/.exec(props.confirmation.title ?? "")?.[1];
     if (phrase !== undefined && clean(phrase, 120) === phrase) return { message, phrase };
@@ -136,6 +147,24 @@ const isEmail = (v) => typeof v === "string" && v.length <= 254 && /^[^\s@]{1,64
 const isEmails = (v) => Array.isArray(v) && v.length >= 1 && v.length <= 20 && v.every(isEmail);
 const isUrl = (v) => typeof v === "string" && /^https:\/\/[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?(\/[^\s]{0,300})?$/.test(v);
 const isAccount = (v) => typeof v === "string" && /^[A-Za-z0-9._@-]{1,100}$/.test(v);
+// Interview answers by answer id, as the sidebar's form gives them; OpsCrew validates each again.
+const answerValue = (v) =>
+  (typeof v === "string" && v.length <= 500 && !/[\x00-\x1f\x7f]/.test(v)) ||
+  typeof v === "boolean" ||
+  (typeof v === "number" && Number.isFinite(v)) ||
+  (Array.isArray(v) && v.length <= 32 && v.every((s) => typeof s === "string" && s.length <= 200)) ||
+  (!!v &&
+    typeof v === "object" &&
+    Object.keys(v).length === 2 &&
+    Number.isFinite(v.amount) &&
+    (v.currency === "EUR" || v.currency === "USD"));
+const isAnswers = (v) =>
+  !!v &&
+  typeof v === "object" &&
+  !Array.isArray(v) &&
+  Object.keys(v).length >= 1 &&
+  Object.keys(v).length <= 100 &&
+  Object.entries(v).every(([id, value]) => /^[A-Za-z][A-Za-z0-9.-]{0,79}$/.test(id) && answerValue(value));
 const isLocalPath = (v) =>
   typeof v === "string" && v.length <= 1024 && path.isAbsolute(v) && !/[\x00-\x1f\x7f]/.test(v);
 const isParts = (v) =>
@@ -244,6 +273,7 @@ const toolRules = {
   opscrew_db_promote: { db: (v) => typeof v === "string" && /^[A-Za-z0-9_-]{1,63}$/.test(v), planHash: hash },
   opscrew_secrets_folder: { folder: (v) => v === null || isLocalPath(v) },
   opscrew_secrets_rotate: { keyOut: isLocalPath },
+  opscrew_save_requirements: { answers: isAnswers },
   opscrew_values_set: {
     values: (v) =>
       !!v &&
@@ -277,6 +307,7 @@ const toolScopes = {
   opscrew_runner_host_set: [],
   opscrew_runner_host_remove: [],
   opscrew_domain_check: [],
+  opscrew_save_requirements: ["app"],
 };
 function toolArguments(tool, input = {}) {
   const rules = Object.hasOwn(toolRules, tool) ? toolRules[tool] : undefined;
@@ -367,7 +398,7 @@ function callTool({ file, node, root, app, env, tool, args = {}, credentials = {
         const answer = await onAsk(ask);
         if (answer?.approve === true)
           result = ask.phrase === null
-            ? { action: "accept", content: { approve: true } }
+            ? { action: "accept", content: { [ask.field === "trust" ? "trust" : "approve"]: true } }
             : { action: "accept", content: { confirmation: String(answer.typed ?? "").trim() } };
       } catch {
         result = { action: "cancel" };

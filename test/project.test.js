@@ -1318,3 +1318,52 @@ test("the recovery copy's folder and key stay outside the repository", async (t)
   const state = await until(log, (s) => s.run?.state === "done");
   assert.match(state.run.report, /"folder":null/);
 });
+test("a Portainer interview saves through OpsCrew, with its certificate trusted in a card", async (t) => {
+  const setup = await panel(t);
+  const { root, api, log, c } = setup;
+  await write(root, "opscrew/SECURITY_SCAN.md");
+  await write(root, "opscrew/architecture.json", "{}");
+  await fs.copyFile(fakeMcp, path.join(root, "opscrew.js"));
+  await c.handle({ type: "refresh" });
+  const raw = structuredClone(interview.sample);
+  raw.questions.find((q) => q.id === "provider").options.push({ value: "portainer", label: "Your Portainer" });
+  raw.portainerQuestions = [
+    { id: "portainer.url", kind: "text", prompt: "Its address?", required: true },
+    { id: "portainer.web", kind: "single-select", prompt: "How visitors reach it?", required: true, options: [{ value: "tunnel", label: "A tunnel" }, { value: "proxy", label: "Your proxy" }] },
+    { id: "portainer.port", kind: "text", prompt: "Its port?", required: false },
+  ];
+  const credentialsSeen = [];
+  t.mock.method(engine, "interviewQuestions", async (file, root, node, app, launch, credentials) => {
+    credentialsSeen.push(Object.keys(credentials));
+    return structuredClone(raw);
+  });
+  const cliSave = t.mock.method(interview, "save", async () => "success");
+  api.window.showInformationMessage = async (title, o, action) => action ?? "Load questions";
+  await c.handle({ type: "interview", revision: log.states.at(-1).revision });
+  const { id, questions } = log.states.at(-1).interview;
+  assert.ok(questions.some((q) => q.id === "portainer.url" && q.when.provider === "portainer"));
+  const answers = Object.fromEntries(
+    questions.map((q) => [q.id, q.kind === "money" ? { amount: 14, currency: "EUR" } : (q.default ?? "")]),
+  );
+  Object.assign(answers, { provider: "portainer", "portainer.url": "https://nas.local:9443", "portainer.web": "tunnel" });
+  api.window.showWarningMessage = async (title, o, action) => {
+    assert.match(o.detail, /trust a Portainer's certificate/);
+    return action;
+  };
+  await c.handle({ type: "saveInterview", revision: log.states.at(-1).revision, id, answers });
+  let state = await until(log, (s) => s.run?.state === "waiting");
+  assert.equal(state.run.ask.trust, true);
+  assert.match(state.run.ask.message, /SHA256:fake/);
+  c.handle({ type: "answer", job: state.run.id, ask: state.run.ask.id, approve: true });
+  state = await until(log, (s) => s.run?.state === "done");
+  // The applicable answers only, the empty ones left out, and the certificate trusted.
+  assert.match(state.run.report, /"provider":"portainer"/);
+  assert.match(state.run.report, /"portainer.url":"https:\/\/nas.local:9443"/);
+  assert.match(state.run.report, /"portainer.web":"tunnel"/);
+  assert.doesNotMatch(state.run.report, /portainer\.port|"domain":""/);
+  assert.match(state.run.report, /"content":\{"trust":true\}/);
+  assert.match(state.run.headline, /^Saved\./);
+  assert.equal(state.interview, undefined);
+  assert.equal(cliSave.mock.callCount(), 0);
+  assert.equal(credentialsSeen.length, 2);
+});

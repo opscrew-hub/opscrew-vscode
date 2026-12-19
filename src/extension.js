@@ -703,6 +703,7 @@ function controller(vscode, context) {
     runnerRemove: { tool: "opscrew_runner_host_remove", title: "Removing a runner machine", change: true },
     recoveryFolder: { tool: "opscrew_secrets_folder", title: "Recovery copy folder", change: true },
     recoveryKey: { tool: "opscrew_secrets_rotate", title: "New recovery key", change: true },
+    saveRequirements: { tool: "opscrew_save_requirements", title: "Saving requirements", change: true },
   };
   // Another drive on Windows gives an absolute relative path: that is outside too.
   const outsideRoot = (p) => {
@@ -1628,7 +1629,7 @@ function controller(vscode, context) {
       here: job.root === root && job.app === app && job.env === env && !sample,
       state: job.state,
       steps: job.steps.slice(-60),
-      ask: job.ask && { id: job.ask.id, message: job.ask.message, phrase: job.ask.phrase },
+      ask: job.ask && { id: job.ask.id, message: job.ask.message, phrase: job.ask.phrase, trust: job.ask.field === "trust" },
       headline: job.headline,
       report: job.report,
       canApply: !running() && job.kind === "plan" && !!plannedFor(),
@@ -1637,7 +1638,12 @@ function controller(vscode, context) {
       // A change stops only by declining its approval; a plan or a read-only run stops any time.
       canStop: job.state === "waiting" || (job.state === "running" && (job.kind === "plan" || readOnly(job.kind))),
       check: Object.hasOwn(liveChecks, job.kind) || Object.hasOwn(manageActions, job.kind),
-      reload: !running() && job.state === "done" && !!manageActions[job.kind]?.change && Object.hasOwn(manageActions, job.kind),
+      reload:
+        !running() &&
+        job.state === "done" &&
+        job.kind !== "saveRequirements" &&
+        Object.hasOwn(manageActions, job.kind) &&
+        !!manageActions[job.kind].change,
       canSwitchDb: !running() && job.kind === "dbPlan" && !!dbPlannedFor(),
     };
   const plannedFor = () =>
@@ -1651,6 +1657,10 @@ function controller(vscode, context) {
         : kind === "secure"
           ? "Finished. The report is below and in opscrew/SECURITY_REPORT.md."
           : "Finished. OpsCrew's report is below.";
+    if (kind === "saveRequirements")
+      return files.some((f) => f.id === "design")
+        ? "Saved. Design again to update your existing plan."
+        : "Saved. Design is next. No deployment started.";
     if (Object.hasOwn(manageActions, kind))
       return manageActions[kind].change
         ? "Done. Reload the inventory to see the change."
@@ -2229,17 +2239,23 @@ function controller(vscode, context) {
       return;
     const baseline = await interview.snapshot(root, app);
     if (!still(snap) || owner !== view || !targetAvailable()) return;
-    const raw = await engine.interviewQuestions(file, root, node, app);
+    const reach = hostingReach();
+    const raw = await engine.interviewQuestions(file, root, node, app, undefined, await loadCredentials());
     if (!still(snap) || !targetAvailable() || owner !== view) return;
-    const questions = interview.fields(raw);
+    const questions = interview.fields(raw, reach);
     if (raw.prefilled !== (baseline.requirements !== null))
       throw Error("Check the app’s saved requirements in the terminal before editing.");
     draft = {
       panel: { id, questions, destination, prefilled: raw.prefilled },
-      target: { root, app, node, file },
+      target: { root, app, node, file, reach },
       baseline,
       owner,
     };
+  }
+  // How OpsCrew reaches a hosting account, from the credential names saved (never their values).
+  function hostingReach() {
+    const names = credentialNames();
+    return names.includes("OPSCREW_SFTP_HOST") ? "sftp" : names.includes("OPSCREW_HOSTING_URL") ? "panel" : undefined;
   }
   async function submitInterview(msg) {
     const active = draft;
@@ -2276,7 +2292,10 @@ function controller(vscode, context) {
         " " +
         answers.budgetMonthly.currency +
         " per month",
-      "OpsCrew will check the questions again, validate your answers and write shared requirements and local interview state. It may check GitHub and repeat analysis for a selected app folder. No design or deployment will start.",
+      "OpsCrew will check the questions again, validate your answers and write shared requirements and local interview state. It may check GitHub and repeat analysis for a selected app folder. No design or deployment will start." +
+        (interview.savesInTerminalFlow(answers)
+          ? ""
+          : " OpsCrew may contact your server, Portainer or hosting account with the saved credentials, and asks you to trust a Portainer's certificate in the sidebar."),
     ].join("\n\n");
     if (
       (await ui.showWarningMessage(
@@ -2287,12 +2306,12 @@ function controller(vscode, context) {
       !current()
     )
       return;
-    const fresh = await engine.interviewQuestions(target.file, root, target.node, app);
+    const fresh = await engine.interviewQuestions(target.file, root, target.node, app, undefined, await loadCredentials());
     const unchanged = async () =>
       isDeepStrictEqual(baseline, await interview.snapshot(target.root, target.app)) && current();
     if (
       !current() ||
-      !isDeepStrictEqual(panel.questions, interview.fields(fresh)) ||
+      !isDeepStrictEqual(panel.questions, interview.fields(fresh, target.reach)) ||
       fresh.prefilled !== panel.prefilled ||
       !(await unchanged())
     ) {
@@ -2300,6 +2319,16 @@ function controller(vscode, context) {
       throw Error(
         "The app or available choices changed. Cancel and reload the interview before saving.",
       );
+    }
+    // A server you have, your Portainer, a hosting account or a site without a server: OpsCrew's
+    // MCP tool saves them and shows its checks (a Portainer's certificate) in the Run card. An
+    // empty answer is left out, which keeps a saved address.
+    if (!interview.savesInTerminalFlow(answers)) {
+      const given = Object.fromEntries(Object.entries(answers).filter(([, v]) => v !== "" && v !== undefined));
+      runner.toolArguments("opscrew_save_requirements", { answers: given });
+      draft = undefined;
+      await startRun("saveRequirements", undefined, { answers: given });
+      return;
     }
     let result, after;
     try {
