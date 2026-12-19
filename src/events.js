@@ -34,7 +34,7 @@ function parseAsk(m) {
     ask.message = [ask.title, ...lines.slice(0, 200)].join("\n");
     ask.phrase = null;
     if (m.phrase !== undefined) {
-      if (typeof m.phrase !== "string" || !m.phrase || m.phrase.length > 120 || clean(m.phrase, 120) !== m.phrase) return;
+      if (typeof m.phrase !== "string" || !m.phrase || m.phrase.length > 120 || /[\x00-\x1f\x7f]/.test(m.phrase) || clean(m.phrase, 120) !== m.phrase) return;
       ask.phrase = m.phrase;
     }
     if (typeof m.planHash === "string" && /^(sha256:)?[0-9a-f]{64}$/i.test(m.planHash)) ask.planHash = m.planHash;
