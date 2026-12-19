@@ -8,7 +8,7 @@ The sidebar already switches projects, apps and environments, reads local invent
 
 ## Distribution
 
-The 0.11.0 preview supports a [manual CLI installation](../docs/SETUP.md). Keep onboarding available before CLI selection. The first candidate for bundling is OpsCrew **0.2.18**, once released and verified. Follow the [marketplace release plan](../docs/PUBLISHING.md) for the Visual Studio Marketplace, Open VSX and GitHub Releases.
+The 0.12.0 preview supports a [manual CLI installation](../docs/SETUP.md). Keep onboarding available before CLI selection. The first candidate for bundling is OpsCrew **0.2.18**, once released and verified. Follow the [marketplace release plan](../docs/PUBLISHING.md) for the Visual Studio Marketplace, Open VSX and GitHub Releases.
 
 ## Delivery order
 
@@ -22,6 +22,7 @@ The 0.11.0 preview supports a [manual CLI installation](../docs/SETUP.md). Keep 
 | [006](006-deploy-progress/spec.md) · Preview 0.9.0 | Follow deployment and recovery | Show progress, verification, logs with sensitive values removed and timestamps. Add guided rollback and restore as separately approved operations. | Users can distinguish last recorded state from fresh observations, recover after a disconnect, and see the consequences before acting. |
 | [007](007-sidebar-approvals/spec.md) · Preview 0.10.0 | Plan and approve in the sidebar | Run planning and applying through OpsCrew's MCP server, with its progress and each approval as a card. Keep provider credentials in VS Code's secret storage. | Every approval is the user's own click (and typed name for deletes), bound to its run and request. Credentials reach only the run's process. |
 | [008](008-sidebar-checks/spec.md) · Preview 0.11.0 | Live checks and plan choices in the sidebar | Run status, verify, logs, drift, the security check, advice and the snapshot list through OpsCrew's MCP tools. Set the choices OpsCrew asks for while planning. | Each tool gets only its own checked arguments. Choices are the user's, sent with the plan and its apply, never guessed. |
+| [009](009-apps-environments/spec.md) · Preview 0.12.0 | Apps, environments and status views | Add and remove apps and environments, change how an environment deploys, promote, and show values, the recovery copy, add-ons and Portainer. | Removals and promotion wait for OpsCrew's approval card. Each tool gets only the app and environment it takes. |
 
 **First release boundary**  
 Start with 001 alone. It removes the first extended question-and-answer session and gives us a pattern to reuse for design choices. Keep the current terminal actions available until each replacement handles cancellation, errors and unsupported installations. Do not bundle deployment permissions into the interview release.

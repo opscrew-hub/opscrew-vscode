@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.0 · Preview
+
+- Manage apps and environments in the Inventory tab: add an app from a folder of the repository, remove a further app, add an environment designed like prod with its cost, change how an environment deploys, promote to an environment and remove one. OpsCrew asks for your approval in the sidebar before it removes or promotes anything.
+- Status views in the sidebar: the app's values (plain values only), the recovery copy, add-ons and Portainer. All read-only.
+- After a change, the Run card offers **Reload inventory**.
+
 ## 0.11.0 · Preview
 
 - Live checks run in the sidebar: **Check status**, **Verify deployment**, **Show logs…**, **Check for drift**, **Security check…** and **Advice**. The Run card shows OpsCrew's progress and its report; none changes the deployment, and **Stop** ends one at once.

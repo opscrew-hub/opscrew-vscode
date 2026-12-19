@@ -146,6 +146,19 @@ Choose **Inventory → Load inventory**. The dialog identifies the local project
 
 No server addresses, keys or tokens are sent to the sidebar. Inventory does not call a live status tool. A deployment marked **Recorded** may be incomplete. A runner can exist without being online. **Refresh project files** returns to local file discovery. Choose **Load inventory** again for a fresh OpsCrew snapshot.
 
+## Manage apps and environments
+
+The **Inventory** tab's **Apps and environments** section works on the selected app and environment. Each action runs OpsCrew in the sidebar and shows its report in the Run card. After a change, choose **Reload inventory**.
+
+- **Add an app…** asks for a short key and the app's folder inside the repository. OpsCrew checks the folder and that the names are free, and writes `opscrew/apps/<key>/app.yaml`. Then answer its interview and design it with the new app selected.
+- **Remove app…** (not the first app) removes the app's OpsCrew files and local data. Its folder and code stay. OpsCrew refuses while the app is deployed: remove its deployment first with `opscrew destroy --app <key>` in a terminal. Type the app's key in the approval card.
+- **Add an environment…** designs a new environment like prod, with OpsCrew's recommended option and its cost. Nothing is deployed: plan and apply it with the environment selected. For different interview answers, add it in a terminal (`opscrew env add`).
+- **How <env> deploys…** changes one setting: deploy from main or another environment, the branch it follows, where its deploy runs (GitHub Actions, the app's server, this computer or a registered runner machine) or where its image builds.
+- **Promote to <env>…** (not prod) deploys the image or build of the environment it is promoted from. OpsCrew checks the source and shows what it deploys, with its hash, in the approval card.
+- **Remove <env>…** (not prod) removes the environment's files and local data. OpsCrew refuses while it is deployed or another environment is promoted from it. Type its name in the approval card.
+
+**Status** shows read-only views: **App values** (declared variables, with plain values only and never secrets), **Recovery copy** (the encrypted copy of OpsCrew's local files), **Add-ons** and **Portainer**.
+
 ## Troubleshooting
 
 | Symptom | What to check |
