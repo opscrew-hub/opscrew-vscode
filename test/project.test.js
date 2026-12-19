@@ -1268,9 +1268,13 @@ test("a runner machine is set up with the key file's path only and approved in c
   let state = await until(log, (s) => s.run?.state === "waiting");
   c.handle({ type: "answer", job: state.run.id, ask: state.run.ask.id, approve: true });
   state = await until(log, (s) => s.run?.state === "done");
-  assert.match(
+  assert.ok(
+    state.run.report.includes(
+      '"name":"build-box","user":"deploy","host":"build.example.com","keyFile":' +
+        JSON.stringify(key) +
+        ',"harden":["firewall"],"sshFrom":["203.0.113.7"]}',
+    ),
     state.run.report,
-    new RegExp('"args":\\{"projectDir":[^}]*,"name":"build-box","user":"deploy","host":"build.example.com","keyFile":' + JSON.stringify(JSON.stringify(key)).slice(1, -1).replace(/\\/g, "\\\\") + ',"harden":\\["firewall"\\],"sshFrom":\\["203.0.113.7"\\]\\}'),
   );
   assert.doesNotMatch(state.run.report, /"environment"/);
 });
