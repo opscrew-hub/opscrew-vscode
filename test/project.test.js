@@ -1367,3 +1367,43 @@ test("a Portainer interview saves through OpsCrew, with its certificate trusted 
   assert.equal(cliSave.mock.callCount(), 0);
   assert.equal(credentialsSeen.length, 2);
 });
+test("a server you have designs in the Run card: its host key in a card, then its one option saved", async (t) => {
+  const { root, api, log, c } = await panel(t);
+  await write(root, "opscrew/SECURITY_SCAN.md");
+  await write(root, "opscrew/architecture.json", "{}");
+  await write(root, "opscrew/requirements.yaml", "provider: own");
+  await fs.copyFile(fakeMcp, path.join(root, "opscrew.js"));
+  const options = t.mock.method(engine, "designOptions", async () => assert.fail("no cloud comparison"));
+  const click = (type, extra = {}) => c.handle({ type, revision: log.states.at(-1).revision, ...extra });
+  await click("refresh");
+  await click("compareDesigns");
+  let state = await until(log, (s) => s.run?.state === "waiting");
+  assert.equal(state.run.kind, "designPreview");
+  assert.match(state.run.ask.message, /SSH host key/);
+  assert.equal(state.comparison, undefined);
+  c.handle({ type: "answer", job: state.run.id, ask: state.run.ask.id, approve: true });
+  state = await until(log, (s) => s.run?.state === "done");
+  assert.equal(state.run.canSaveDesign, true);
+  assert.match(state.run.report, /own-server: Your server/);
+  // Saving asks first; declining saves nothing.
+  const asked = [];
+  api.window.showInformationMessage = async (title, o, action) => {
+    asked.push(o.detail);
+    return undefined;
+  };
+  await click("manage", { value: "designSave" });
+  assert.match(asked[0], /Your server \(own-server\)/);
+  assert.doesNotMatch(asked[0], /\x1b/);
+  assert.equal(log.states.at(-1).run.kind, "designPreview");
+  api.window.showInformationMessage = async (title, o, action) => action;
+  await click("manage", { value: "designSave" });
+  state = await until(log, (s) => s.run?.kind === "designSave" && s.run.state === "done");
+  assert.match(state.run.report, /"optionId":"own-server"/);
+  assert.match(state.run.headline, /^Saved\./);
+  assert.equal(await fs.readFile(path.join(root, "opscrew/plan.yaml"), "utf8"), "provider: own\n");
+  // The offer is used once.
+  assert.equal(state.run.canSaveDesign, false);
+  await click("manage", { value: "designSave" });
+  assert.equal(log.states.at(-1).run.id, state.run.id);
+  assert.equal(options.mock.callCount(), 0);
+});

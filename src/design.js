@@ -10,7 +10,7 @@ const fallback =
   "Use Design in terminal for this setup. The sidebar supports standard cloud servers with saved requirements.";
 const invalid =
   "OpsCrew could not provide comparable cloud options. Check your requirements or use Design in terminal.";
-async function snapshot(root, app, env) {
+async function snapshot(root, app, env, anyTarget = false) {
   const base = paths(app, "prod"),
     specific = paths(app, env);
   async function read(rel, optional = false) {
@@ -43,7 +43,8 @@ async function snapshot(root, app, env) {
   const shared = await read(base.interview),
     local = env === "prod" ? null : await read(specific.interview, true);
   const answers = { ...mapping(shared), ...(local === null ? {} : mapping(local)) };
-  if (!isCloudProvider(answers.provider)) throw Error(fallback);
+  if (!anyTarget && !isCloudProvider(answers.provider)) throw Error(fallback);
+  if (typeof answers.provider !== "string") throw Error(fallback);
   return {
     provider: answers.provider,
     root: await fs.realpath(root),
@@ -55,6 +56,10 @@ async function snapshot(root, app, env) {
       await read(path.posix.join(path.posix.dirname(base.analyze), "declared.yaml"), true),
     ),
   };
+}
+// The saved target, read like the snapshot: the cloud comparison or OpsCrew's one option.
+async function provider(root, app, env) {
+  return (await snapshot(root, app, env, true)).provider;
 }
 function money(v) {
   if (!Number.isFinite(v?.amount) || v.amount < 0 || !["EUR", "USD"].includes(v.currency))
@@ -199,4 +204,4 @@ const sample = {
   ],
   warnings: ["Illustrative prices and resources. This sample never creates a plan file."],
 };
-module.exports = { present, snapshot, sample };
+module.exports = { present, provider, snapshot, sample };

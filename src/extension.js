@@ -704,12 +704,21 @@ function controller(vscode, context) {
     recoveryFolder: { tool: "opscrew_secrets_folder", title: "Recovery copy folder", change: true },
     recoveryKey: { tool: "opscrew_secrets_rotate", title: "New recovery key", change: true },
     saveRequirements: { tool: "opscrew_save_requirements", title: "Saving requirements", change: true },
+    designPreview: { tool: "opscrew_design_options", title: "Deployment option" },
+    designSave: { tool: "opscrew_select_design", title: "Saving the design", change: true },
   };
   // Another drive on Windows gives an absolute relative path: that is outside too.
   const outsideRoot = (p) => {
     const rel = path.relative(root, p);
     return path.isAbsolute(rel) || rel === ".." || rel.startsWith(".." + path.sep);
   };
+  // The option OpsCrew offered for a server you have, your Portainer, a hosting account or a
+  // serverless service: saved only from the Run card that showed it.
+  let designOffered;
+  const designOfferedFor = () =>
+    designOffered && designOffered.root === root && designOffered.app === app && designOffered.env === env && !sample
+      ? designOffered
+      : undefined;
   let dbPlanned;
   const dbPlannedFor = () =>
     dbPlanned && dbPlanned.root === root && dbPlanned.app === app && dbPlanned.env === env && !sample ? dbPlanned : undefined;
@@ -849,6 +858,21 @@ function controller(vscode, context) {
       );
       if (db === undefined) return;
       return db ? { db } : {};
+    }
+    if (kind === "designSave") {
+      const shown = designOfferedFor();
+      if (!shown) return;
+      const ok = await confirmChange(
+        "Save this deployment design?",
+        [
+          "App · " + app + "   /   Environment · " + env,
+          shown.title + " (" + shown.id + ")",
+          "OpsCrew writes " + project.paths(app, env).design + " with the code changes the app needs first. Nothing is created or deployed.",
+        ],
+        "Save design",
+      );
+      if (!ok || designOfferedFor() !== shown) return;
+      return { optionId: shown.id };
     }
     if (kind === "dbSwitch") {
       const shown = dbPlannedFor();
@@ -1113,6 +1137,7 @@ function controller(vscode, context) {
     return ok === action;
   }
   async function manageOptions(kind) {
+    if (kind === "designSave") return machineOptions(kind);
     if (["domainCheck", "dbPlan"].includes(kind) || /^(runner|recovery|db)/.test(kind)) return machineOptions(kind);
     if (!manageActions[kind].change) return {};
     if (/^(addon|portainer)|^valuesSet$/.test(kind)) return addonOptions(kind);
@@ -1645,6 +1670,7 @@ function controller(vscode, context) {
         Object.hasOwn(manageActions, job.kind) &&
         !!manageActions[job.kind].change,
       canSwitchDb: !running() && job.kind === "dbPlan" && !!dbPlannedFor(),
+      canSaveDesign: !running() && job.kind === "designPreview" && !!designOfferedFor(),
     };
   const plannedFor = () =>
     planned && planned.root === root && planned.app === app && planned.env === env && !sample ? planned : undefined;
@@ -1657,6 +1683,8 @@ function controller(vscode, context) {
         : kind === "secure"
           ? "Finished. The report is below and in opscrew/SECURITY_REPORT.md."
           : "Finished. OpsCrew's report is below.";
+    if (kind === "designPreview") return "OpsCrew's option is below. Save it from here, or read why it doesn't fit.";
+    if (kind === "designSave") return "Saved. Review the plan and the code changes next. Nothing was deployed.";
     if (kind === "saveRequirements")
       return files.some((f) => f.id === "design")
         ? "Saved. Design again to update your existing plan."
@@ -1738,6 +1766,7 @@ function controller(vscode, context) {
       args,
     };
     if (kind === "dbPlan" || kind === "dbSwitch") dbPlanned = undefined;
+    if (kind === "designPreview" || kind === "designSave") designOffered = undefined;
     job = current;
     if (kind !== "plan" && !check) planned = undefined;
     current.handle = runner.callTool({
@@ -1779,6 +1808,7 @@ function controller(vscode, context) {
         }
         // The standby switch's plan: its hash goes with the switch the user starts from the card.
         const promotion = result.data.promotionHash;
+        if (result.ok && kind === "designPreview") designOffered = offeredDesign(current, result.data);
         if (result.ok && kind === "dbPlan" && typeof promotion === "string" && /^[0-9a-f]{64}$/i.test(promotion))
           dbPlanned = { root: current.root, app: current.app, env: current.env, args: current.args, hash: promotion.toLowerCase() };
         if (result.ok && kind === "apply") {
@@ -1796,6 +1826,15 @@ function controller(vscode, context) {
       },
     );
     note = "";
+  }
+  // OpsCrew's recommended option (or its only one), with an id and title the sidebar can show.
+  function offeredDesign(current, data) {
+    const options = Array.isArray(data?.options) ? data.options : [];
+    const id = typeof data?.recommendedId === "string" ? data.recommendedId : options[0]?.id;
+    const option = options.find((o) => o?.id === id);
+    if (!option || runner.toolArguments("opscrew_select_design", { optionId: id }).optionId !== id) return;
+    const title = runner.clean(typeof option.title === "string" ? option.title : id, 120) || id;
+    return { root: current.root, app: current.app, env: current.env, id, title };
   }
   function finishRun(current) {
     current.ask = undefined;
@@ -2090,6 +2129,11 @@ function controller(vscode, context) {
     const snap = selections(),
       owner = view;
     if (!targetAvailable()) throw Error("Close the current OpsCrew task and refresh first.");
+    // A server you have, your Portainer, a hosting account or a serverless service: OpsCrew offers
+    // one option, shown in the Run card, which may ask to confirm the server's host key there.
+    const saved = await design.provider(root, app, env);
+    if (!still(snap) || owner !== view) return;
+    if (!interview.isCloudProvider(saved)) return startRun("designPreview", undefined, {});
     const file = await pickBuild();
     if (!file || !still(snap) || owner !== view) return;
     const node = await engine.nodeBinary(),

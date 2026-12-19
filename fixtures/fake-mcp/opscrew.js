@@ -76,6 +76,30 @@ async function call(msg) {
       result: { content: [{ type: "text", text: "Saved " + JSON.stringify({ args, answer }) }], structuredContent: { seen } },
     });
   }
+  // A server the user has: design confirms its host key once, then offers its one option.
+  if (name === "opscrew_design_options") {
+    const answer = await ask({
+      mode: "form",
+      message: "Confirm the SSH host key of your server: SHA256:fakehostkey",
+      requestedSchema: { type: "object", properties: { approve: { type: "boolean", title: "Approve" } }, required: ["approve"] },
+    });
+    if (answer.action !== "accept" || answer.content?.approve !== true)
+      return write({ id: msg.id, result: { isError: true, content: [{ type: "text", text: "Declined. Nothing was changed." }] } });
+    return write({
+      id: msg.id,
+      result: {
+        content: [{ type: "text", text: "Deployment on the user's own server:\n\n- own-server: Your server" }],
+        structuredContent: { options: [{ id: "own-server", title: "Your server\x1b[31m" }], recommendedId: "own-server", ownServer: true },
+      },
+    });
+  }
+  if (name === "opscrew_select_design") {
+    require("node:fs").writeFileSync(require("node:path").join(args.projectDir, "opscrew", "plan.yaml"), "provider: own\n");
+    return write({
+      id: msg.id,
+      result: { content: [{ type: "text", text: "Saved opscrew/plan.yaml: " + JSON.stringify(args) }], structuredContent: { seen } },
+    });
+  }
   if (!dialog.includes(name)) {
     // The read-only checks: one progress line, then a report naming the tool and its arguments.
     progress(1, "Reading " + name.replace("opscrew_", ""));

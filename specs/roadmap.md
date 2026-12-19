@@ -8,7 +8,7 @@ The sidebar already switches projects, apps and environments, reads local invent
 
 ## Distribution
 
-The 0.15.0 preview supports a [manual CLI installation](../docs/SETUP.md). Keep onboarding available before CLI selection. The first candidate for bundling is OpsCrew **0.2.18**, once released and verified. Follow the [marketplace release plan](../docs/PUBLISHING.md) for the Visual Studio Marketplace, Open VSX and GitHub Releases.
+The 0.16.0 preview supports a [manual CLI installation](../docs/SETUP.md). Keep onboarding available before CLI selection. The first candidate for bundling is OpsCrew **0.2.18**, once released and verified. Follow the [marketplace release plan](../docs/PUBLISHING.md) for the Visual Studio Marketplace, Open VSX and GitHub Releases.
 
 ## Delivery order
 
@@ -26,6 +26,7 @@ The 0.15.0 preview supports a [manual CLI installation](../docs/SETUP.md). Keep 
 | [010](010-addons-portainer/spec.md) · Preview 0.13.0 | Add-ons, Portainer and app values | Turn add-ons and Portainer on and off with only the settings each needs, and set declared plain values. | OpsCrew approves each server change in a card. Data deletion stays terminal-only. Add-on tokens come from secret storage. |
 | [011](011-machines-recovery/spec.md) · Preview 0.14.0 | Runner machines, database standby, previews, domains and the recovery copy | Set up, harden and remove runner machines, switch to a database standby from its shown plan, list credentials and previews, check domains, and manage the recovery copy's folder and key. | Key files are sent as paths only and, like recovery files, stay outside the repository. The standby switch needs the shown plan's hash. |
 | [012](012-interview-all-targets/spec.md) · Preview 0.15.0 | The interview for every target | Answer the interview for a server you have, your Portainer, a hosting account, serverless services and component questions in the sidebar. | Saved addresses never reach the page. Credentials go only to OpsCrew's process. The Portainer's certificate is trusted in a card. |
+| [013](013-design-all-targets/spec.md) · Preview 0.16.0 | Design for every target | Show OpsCrew's option for a server you have, your Portainer, a hosting account or a serverless service, and save it. | The option saved is exactly the one shown, once. A server's host key is confirmed in a card. |
 
 **First release boundary**  
 Start with 001 alone. It removes the first extended question-and-answer session and gives us a pattern to reuse for design choices. Keep the current terminal actions available until each replacement handles cancellation, errors and unsupported installations. Do not bundle deployment permissions into the interview release.

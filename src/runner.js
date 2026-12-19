@@ -274,6 +274,8 @@ const toolRules = {
   opscrew_secrets_folder: { folder: (v) => v === null || isLocalPath(v) },
   opscrew_secrets_rotate: { keyOut: isLocalPath },
   opscrew_save_requirements: { answers: isAnswers },
+  opscrew_design_options: {},
+  opscrew_select_design: { optionId: (v) => typeof v === "string" && /^[a-z0-9][a-z0-9._-]{0,119}$/i.test(v) },
   opscrew_values_set: {
     values: (v) =>
       !!v &&

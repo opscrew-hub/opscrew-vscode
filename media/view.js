@@ -363,6 +363,7 @@ function runCard(run) {
   if (run.canFinish) area.append(button("Finish in terminal…", post("finishTerminal"), "primary", "play"));
   if (run.pullRequest) area.append(button("Open pull request", post("openPullRequest"), "text", "pull-request"));
   if (run.reload && run.here) area.append(button("Reload inventory", "inventory", "primary", "reload"));
+  if (run.canSaveDesign) area.append(button("Save this design…", () => send("manage", { value: "designSave" }), "primary", "play"));
   if (run.canSwitchDb) area.append(button("Switch to the standby…", () => send("manage", { value: "dbSwitch" }), "primary", "play"));
   if (run.canStop && !run.ask)
     area.append(live(button("Stop", () => vscode.postMessage({ type: "stopRun", job: run.id }), "text", "close")));

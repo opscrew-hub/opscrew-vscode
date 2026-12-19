@@ -274,3 +274,10 @@ test("stop ends the run and other tools or builds are refused", async () => {
   assert.throws(() => runner.callTool({ ...target, tool: "opscrew_plan", file: path.join(os.tmpdir(), "evil.js") }));
   assert.throws(() => runner.callTool({ ...target, tool: "opscrew_plan", app: "../x" }));
 });
+
+test("design for other targets: no inputs to preview, one option id to save", () => {
+  assert.deepEqual(runner.toolArguments("opscrew_design_options", {}), {});
+  assert.throws(() => runner.toolArguments("opscrew_design_options", { optionId: "own-server" }));
+  assert.deepEqual(runner.toolArguments("opscrew_select_design", { optionId: "own-server" }), { optionId: "own-server" });
+  for (const optionId of ["--yes", "", "a b", "x".repeat(121), 7]) assert.throws(() => runner.toolArguments("opscrew_select_design", { optionId }));
+});

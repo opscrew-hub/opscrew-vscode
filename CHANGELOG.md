@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.16.0 · Preview
+
+- Design for a server you have, your Portainer, a hosting account or a serverless service in the sidebar. **Compare options** shows OpsCrew's option in the Run card, with a server's SSH host key confirmed in a card, and **Save this design…** saves exactly that option. Nothing is created or deployed.
+
 ## 0.15.0 · Preview
 
 - The interview in the sidebar covers every target OpsCrew offers: a server you have, your Portainer, a hosting account (once its credentials are saved), serverless and managed services, and apps with additional component questions. Each target's follow-up questions appear only when it is chosen.
