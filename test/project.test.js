@@ -931,7 +931,8 @@ const fakeMcp = path.join(__dirname, "..", "fixtures", "fake-mcp", "opscrew.js")
 async function until(log, check) {
   for (let i = 0; i < 400; i++) {
     const state = log.states.at(-1);
-    if (state && check(state)) return state;
+    // A finished run refreshes the view; the buttons stay disabled until that ends.
+    if (state && !state.busy && check(state)) return state;
     await new Promise((r) => setTimeout(r, 25));
   }
   throw Error("timed out: " + JSON.stringify(log.states.at(-1)?.run));

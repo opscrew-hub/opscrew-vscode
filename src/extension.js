@@ -607,7 +607,7 @@ function controller(vscode, context) {
   }
   // Checks that run in the sidebar through OpsCrew's read-only MCP tools. Verify and the security
   // check write their report into the repository, as in the terminal; none changes the deployment.
-  const checks = {
+  const liveChecks = {
     liveStatus: { tool: "opscrew_status", title: "Checking status" },
     verify: { tool: "opscrew_verify", title: "Verifying the deployment" },
     logs: { tool: "opscrew_logs", title: "Reading logs" },
@@ -666,7 +666,7 @@ function controller(vscode, context) {
     return {};
   }
   async function liveCheck(kind) {
-    if (!root || sample || !model || !permitted() || !Object.hasOwn(checks, kind)) return;
+    if (!root || sample || !model || !permitted() || !Object.hasOwn(liveChecks, kind)) return;
     if (!files.some((f) => f.id === "design")) return;
     if (!targetAvailable()) throw Error("Finish or close the active OpsCrew task for this project first.");
     const snap = selections();
@@ -1016,14 +1016,14 @@ function controller(vscode, context) {
       canFinish: !running() && !!job.finish && job.root === root && job.app === app && job.env === env,
       pullRequest: !running() && !!job.pullRequest,
       canStop: job.state === "waiting" || (job.state === "running" && job.kind !== "apply"),
-      check: Object.hasOwn(checks, job.kind),
+      check: Object.hasOwn(liveChecks, job.kind),
     };
   const plannedFor = () =>
     planned && planned.root === root && planned.app === app && planned.env === env && !sample ? planned : undefined;
   function headlineFor(kind, result) {
     const d = result.data;
     if (!result.ok) return "OpsCrew stopped. Its report below says why and what to do next.";
-    if (Object.hasOwn(checks, kind))
+    if (Object.hasOwn(liveChecks, kind))
       return kind === "verify"
         ? "Finished. The report is below and in opscrew/RUNBOOK.md."
         : kind === "secure"
@@ -1040,7 +1040,7 @@ function controller(vscode, context) {
   }
   async function startRun(kind, shown, extra) {
     if (!root || sample || !model || !permitted() || !files.some((f) => f.id === "design")) return;
-    const check = Object.hasOwn(checks, kind) ? checks[kind] : undefined;
+    const check = Object.hasOwn(liveChecks, kind) ? liveChecks[kind] : undefined;
     if (!check && kind !== "plan" && kind !== "apply") return;
     if (!targetAvailable()) throw Error("Finish or close the active OpsCrew task for this project first.");
     const snap = selections();
@@ -1180,7 +1180,7 @@ function controller(vscode, context) {
     if (job.state !== "running" || job.kind === "apply") return;
     const current = job;
     // A check changes nothing in the deployment: it stops at once.
-    if (Object.hasOwn(checks, current.kind)) {
+    if (Object.hasOwn(liveChecks, current.kind)) {
       current.stopped = true;
       return current.handle.stop();
     }
