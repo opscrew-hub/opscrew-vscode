@@ -759,18 +759,60 @@ test("recorded deployment progress is labelled as history and checks are read-on
   const record = log.states.at(-1).deployment;
   assert.equal(record.failed, "provision");
   assert.equal(record.phases[0].summary, "quota reached");
-  const asked = [];
-  api.window.showInformationMessage = async (m, o) => {
-    asked.push(o.detail);
-    return "Open terminal";
+  await fs.copyFile(fakeMcp, path.join(root, "opscrew.js"));
+  const picks = [];
+  api.window.showQuickPick = async (items, options) => {
+    picks.push(options.title);
+    return items.find((i) => i.label === "Last hour");
   };
   await send("liveCheck");
   await c.handle({ type: "liveCheck", value: "__proto__", revision: log.states.at(-1).revision });
   await c.handle({ type: "liveCheck", value: "destroy", revision: log.states.at(-1).revision });
-  assert.equal(asked.length, 0);
+  assert.equal(log.states.at(-1).run, undefined);
   await c.handle({ type: "liveCheck", value: "logs", revision: log.states.at(-1).revision });
-  assert.deepEqual(log.terminals[0].shellArgs.slice(1), ["logs", "--app", ".", "--env", "prod"]);
-  assert.match(asked[0], /Read-only/);
+  const state = await until(log, (s) => s.run?.state === "done");
+  // The check runs in the sidebar, with the chosen range only, and opens no terminal.
+  assert.equal(state.run.check, true);
+  assert.deepEqual(state.run.steps, ["Reading logs"]);
+  assert.match(state.run.report, /^opscrew_logs report .*"since":"1h"/);
+  assert.match(state.run.headline, /report is below/);
+  assert.deepEqual(log.terminals, []);
+  assert.deepEqual(picks, ["OpsCrew · Logs · . / prod"]);
+  assert.deepEqual(log.errors, []);
+});
+test("each live check runs its own read-only tool, and Stop ends one at once", async (t) => {
+  const { log, api, root, c } = await planned(t);
+  await fs.copyFile(fakeMcp, path.join(root, "opscrew.js"));
+  const rev = () => log.states.at(-1).revision;
+  api.window.showQuickPick = async (items) => items.find((i) => i.label === "Deep check");
+  for (const [value, tool] of [
+    ["liveStatus", "opscrew_status"],
+    ["verify", "opscrew_verify"],
+    ["drift", "opscrew_drift"],
+    ["advise", "opscrew_advise"],
+    ["secure", "opscrew_secure"],
+  ]) {
+    await c.handle({ type: "liveCheck", value, revision: rev() });
+    const state = await until(log, (s) => s.run?.state === "done");
+    assert.match(state.run.report, new RegExp("^" + tool + " report"));
+    if (value === "secure") assert.match(state.run.report, /"deep":true/);
+    await c.handle({ type: "dismissRun", job: state.run.id });
+  }
+  // A service that never answers: Stop needs no confirmation for a check.
+  api.window.showQuickPick = async (items) => items.find((i) => i.service);
+  api.window.showInputBox = async (o) => {
+    assert.ok(o.validateInput("../x"));
+    return "slow";
+  };
+  api.window.showWarningMessage = async () => {
+    throw Error("no confirmation for a check");
+  };
+  await c.handle({ type: "liveCheck", value: "logs", revision: rev() });
+  let state = await until(log, (s) => s.run?.steps.length === 1);
+  assert.equal(state.run.canStop, true);
+  await c.handle({ type: "stopRun", job: state.run.id });
+  state = await until(log, (s) => s.run?.state === "failed");
+  assert.equal(state.run.headline, "Stopped. The check changed nothing.");
   assert.deepEqual(log.errors, []);
 });
 test("the sample shows a recorded failure and runs no live check", async (t) => {
@@ -998,4 +1040,62 @@ test("stop declines a waiting approval", async (t) => {
   assert.match(state.run.report, /"answer":\{"action":"decline"\}/);
   await c.handle({ type: "dismissRun", job: state.run.id });
   assert.equal(log.states.at(-1).run, undefined);
+});
+test("plan choices go to the plan and to the apply of that plan, and only when set", async (t) => {
+  const setup = await planned(t);
+  const { api, c, log, root } = setup;
+  await fs.copyFile(fakeMcp, path.join(root, "opscrew.js"));
+  await saveCredential(setup, "HCLOUD_TOKEN", "x");
+  const rev = () => log.states.at(-1).revision;
+  // Menu → engine → OpenTofu, menu → Portainer image → Private, menu → closed.
+  const script = [
+    (items) => items.find((i) => i.id === "engine"),
+    (items) => items.find((i) => i.label === "OpenTofu"),
+    (items) => items.find((i) => i.id === "publicImage"),
+    (items) => items.find((i) => i.label === "Private image"),
+    () => undefined,
+  ];
+  api.window.showQuickPick = async (items) => script.shift()(items);
+  await c.handle({ type: "planChoices", revision: rev() });
+  assert.deepEqual(log.states.at(-1).choices, ["OpenTofu", "Private image"]);
+  await c.handle({ type: "planRun", revision: rev() });
+  let state = await until(log, (s) => s.run?.state === "done");
+  assert.match(state.run.report, /"args":\{[^}]*"engine":"tofu","publicImage":false\}/);
+  await c.handle({ type: "applyRun", value: "planned", revision: rev() });
+  state = await until(log, (s) => s.run?.state === "waiting");
+  c.handle({ type: "answer", job: state.run.id, ask: state.run.ask.id, approve: true });
+  state = await until(log, (s) => s.run?.state === "done");
+  assert.match(state.run.report, /"engine":"tofu","publicImage":false,"planHash":"a{64}"/);
+  // Changing a choice drops the plan made with the old answers; clearing sends nothing.
+  await c.handle({ type: "dismissRun", job: state.run.id });
+  await c.handle({ type: "planRun", revision: rev() });
+  state = await until(log, (s) => s.run?.state === "done");
+  assert.equal(state.run.canApply, true);
+  script.push((items) => items.find((i) => i.id === "clear"), () => undefined);
+  await c.handle({ type: "planChoices", revision: rev() });
+  assert.deepEqual(log.states.at(-1).choices, []);
+  assert.equal(log.states.at(-1).run.canApply, false);
+  await c.handle({ type: "dismissRun", job: state.run.id });
+  await c.handle({ type: "planRun", revision: rev() });
+  state = await until(log, (s) => s.run?.state === "done");
+  assert.doesNotMatch(state.run.report, /engine|publicImage/);
+});
+test("recover lists snapshots in the sidebar and keeps data changes in the terminal", async (t) => {
+  const { log, api, root, c } = await planned(t);
+  await fs.copyFile(fakeMcp, path.join(root, "opscrew.js"));
+  await write(
+    root,
+    ".opscrew/state.json",
+    JSON.stringify({ schemaVersion: 1, phases: { provision: { status: "ok", at: "2026-12-18T09:00:00.000Z" } } }),
+  );
+  await c.handle({ type: "refresh" });
+  api.window.showQuickPick = async (items) => items.find((i) => i.id === "snapshots");
+  api.window.showWarningMessage = async () => {
+    throw Error("listing asks nothing");
+  };
+  await c.handle({ type: "recover", revision: log.states.at(-1).revision });
+  const state = await until(log, (s) => s.run?.state === "done");
+  assert.match(state.run.report, /^opscrew_snapshots report/);
+  assert.deepEqual(log.terminals, []);
+  assert.deepEqual(log.errors, []);
 });

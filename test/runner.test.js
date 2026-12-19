@@ -116,6 +116,62 @@ test("apply waits for the card and passes the answer through", async () => {
   assert.deepEqual(failed.data.answer, { action: "cancel" });
 });
 
+test("each tool gets only its own, checked arguments", () => {
+  const args = runner.toolArguments;
+  assert.deepEqual(args("opscrew_status", {}), {});
+  assert.throws(() => args("opscrew_status", { url: "https://x" }));
+  assert.deepEqual(args("opscrew_logs", { service: "worker", since: "15m", tail: 50 }), {
+    service: "worker",
+    since: "15m",
+    tail: 50,
+  });
+  assert.deepEqual(args("opscrew_logs", { failed: true, since: undefined }), { failed: true });
+  for (const bad of [{ since: "1y" }, { tail: 501 }, { tail: 1.5 }, { service: "-x" }, { failed: true, since: "2h" }])
+    assert.throws(() => args("opscrew_logs", bad), JSON.stringify(bad));
+  assert.deepEqual(args("opscrew_secure", { deep: true, offline: false }), { deep: true, offline: false });
+  assert.throws(() => args("opscrew_secure", { deep: "yes" }));
+  const choices = {
+    engine: "tofu",
+    passwordLogins: "off",
+    publicImage: false,
+    replaceTokens: ["registry"],
+    pagesVerification: "abc123",
+    skipOtherAppsCheck: true,
+  };
+  assert.deepEqual(args("opscrew_plan", choices), choices);
+  assert.deepEqual(args("opscrew_apply", { ...choices, planHash: h("a"), runnerHostPlanHashes: [h("b")] }), {
+    ...choices,
+    planHash: h("a"),
+    runnerHostPlanHashes: [h("b")],
+  });
+  for (const bad of [
+    { engine: "pulumi" },
+    { passwordLogins: "on" },
+    { replaceTokens: ["registry", "registry"] },
+    { replaceTokens: ["all"] },
+    { pagesVerification: "a b" },
+    { planHash: h("a") },
+    { yes: true },
+  ])
+    assert.throws(() => args("opscrew_plan", bad), JSON.stringify(bad));
+  assert.throws(() => args("opscrew_apply", { planHash: "--yes" }));
+  assert.throws(() => args("opscrew_destroy", {}));
+});
+
+test("a check runs its tool with its arguments and returns the report", async () => {
+  const steps = [];
+  const result = await runner.callTool({
+    ...target,
+    tool: "opscrew_logs",
+    args: { since: "2h" },
+    onProgress: (s) => steps.push(s),
+  }).done;
+  assert.equal(result.ok, true);
+  assert.deepEqual(steps, ["Reading logs"]);
+  assert.deepEqual(result.data.seen.args, { projectDir: os.tmpdir(), app: ".", environment: "prod", since: "2h" });
+  assert.throws(() => runner.callTool({ ...target, tool: "opscrew_logs", args: { tail: 9999 } }));
+});
+
 test("stop ends the run and other tools or builds are refused", async () => {
   const run = runner.callTool({ ...target, tool: "opscrew_apply", args: { planHash: h("a") }, onAsk: () => new Promise(() => {}) });
   setTimeout(run.stop, 200);

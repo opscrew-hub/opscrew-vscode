@@ -112,7 +112,66 @@ function parseAsk(params) {
   }
 }
 
-const tools = new Set(["opscrew_plan", "opscrew_apply"]);
+// What the sidebar may send each tool, as core's input schemas define it. A value that fails its
+// check or a name not listed refuses the whole call: nothing is sent for the user by default.
+const isBool = (v) => typeof v === "boolean";
+const choiceRules = {
+  engine: (v) => ["auto", "tofu", "terraform"].includes(v),
+  passwordLogins: (v) => v === "off" || v === "keep",
+  publicImage: isBool,
+  replaceTokens: (v) =>
+    Array.isArray(v) &&
+    v.length >= 1 &&
+    v.length <= 2 &&
+    new Set(v).size === v.length &&
+    v.every((t) => t === "repository" || t === "registry"),
+  // A DNS TXT or file value: printable, no spaces.
+  pagesVerification: (v) => typeof v === "string" && /^[\x21-\x7e]{1,256}$/.test(v),
+  skipOtherAppsCheck: isBool,
+};
+const hashRules = Object.fromEntries(
+  [
+    "planHash",
+    "hostPlanHash",
+    "stackPlanHash",
+    "cloudflarePlanHash",
+    "storagePlanHash",
+    "backupsPlanHash",
+    "pagesPlanHash",
+    "pagesVerificationPlanHash",
+  ].map((n) => [n, hash]),
+);
+hashRules.runnerHostPlanHashes = (v) => Array.isArray(v) && v.length >= 1 && v.length <= 50 && v.every(hash);
+const toolRules = {
+  opscrew_plan: choiceRules,
+  opscrew_apply: { ...choiceRules, ...hashRules },
+  opscrew_status: {},
+  opscrew_verify: {},
+  opscrew_snapshots: {},
+  opscrew_drift: {},
+  opscrew_advise: {},
+  opscrew_secure: { offline: isBool, deep: isBool },
+  opscrew_logs: {
+    service: (v) => typeof v === "string" && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$/.test(v),
+    since: (v) => typeof v === "string" && /^[1-9][0-9]{0,3}[smhd]$/.test(v),
+    tail: (v) => Number.isInteger(v) && v >= 1 && v <= 500,
+    failed: isBool,
+  },
+};
+function toolArguments(tool, input = {}) {
+  const rules = Object.hasOwn(toolRules, tool) ? toolRules[tool] : undefined;
+  if (!rules || !input || typeof input !== "object") throw Error("The sidebar cannot run that.");
+  const out = {};
+  for (const [name, value] of Object.entries(input)) {
+    if (value === undefined) continue;
+    if (!Object.hasOwn(rules, name) || !rules[name](value)) throw Error("Invalid value for " + name + ".");
+    out[name] = value;
+  }
+  if (tool === "opscrew_logs" && out.failed === true && out.since !== undefined)
+    throw Error("Choose recent lines or the failed version's lines, not both.");
+  return out;
+}
+
 const limit = 2 * 60 * 60 * 1000;
 // One MCP process per run, with the run's credentials in its environment only. Answers OpsCrew's
 // approval forms through onAsk and reports its progress lines through onProgress. Never logs.
@@ -120,11 +179,11 @@ function callTool({ file, node, root, app, env, tool, args = {}, credentials = {
   if (
     !path.isAbsolute(file) ||
     path.basename(file) !== "opscrew.js" ||
-    !path.isAbsolute(root) ||
-    !tools.has(tool)
+    !path.isAbsolute(root)
   )
     throw Error("Select a trusted OpsCrew dist/opscrew.js and a local repository.");
   scope(app, env);
+  const sent = toolArguments(tool, args);
   const extra = {};
   for (const [name, value] of Object.entries(credentials))
     if (validCredential(name) && typeof value === "string" && value) extra[name] = value;
@@ -239,7 +298,7 @@ function callTool({ file, node, root, app, env, tool, args = {}, credentials = {
     write({ method: "notifications/initialized" });
     const result = await request("tools/call", {
       name: tool,
-      arguments: { projectDir: root, app, environment: env, ...args },
+      arguments: { projectDir: root, app, environment: env, ...sent },
       _meta: { progressToken: token },
     });
     const text = Array.isArray(result.content)
@@ -251,4 +310,4 @@ function callTool({ file, node, root, app, env, tool, args = {}, credentials = {
   return { done, stop: () => end(Error("Stopped. OpsCrew may have finished part of the run; refresh and check the plan.")) };
 }
 
-module.exports = { applyArguments, callTool, clean, knownCredentials, parseAsk, validCredential };
+module.exports = { applyArguments, callTool, clean, knownCredentials, parseAsk, toolArguments, validCredential };

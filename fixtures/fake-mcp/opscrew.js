@@ -33,6 +33,18 @@ async function call(msg) {
       },
     });
   }
+  if (name !== "opscrew_apply") {
+    // The read-only checks: one progress line, then a report naming the tool and its arguments.
+    progress(1, "Reading " + name.replace("opscrew_", ""));
+    if (args.service === "slow") return;
+    return write({
+      id: msg.id,
+      result: {
+        content: [{ type: "text", text: name + " report " + JSON.stringify(args) }],
+        structuredContent: { seen },
+      },
+    });
+  }
   progress(1, "Checking the saved plan");
   const phrase = args.environment === "staging" || /^f/.test(args.planHash ?? "") ? "harbor" : undefined;
   const answer = await ask({

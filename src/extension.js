@@ -246,6 +246,7 @@ function controller(vscode, context) {
           : record,
       run: permitted() ? runState() : undefined,
       credentials: sample ? 0 : credentialNames().length,
+      choices: permitted() && !sample ? choiceWords(choicesFor()) : [],
     };
     void view.webview.postMessage(state);
   };
@@ -604,47 +605,184 @@ function controller(vscode, context) {
       matchOnDetail: true,
     });
   }
-  const liveTexts = {
-    liveStatus: [
-      "Check status",
-      "Shows each component and where a move stands. May contact your servers or provider with the credentials in your terminal. Changes nothing.",
-    ],
-    verify: [
-      "Verify deployment",
-      "Checks from outside that the app is up, healthy and secure, and records the result in OpsCrew's local state. Changes nothing in the deployment.",
-    ],
-    logs: [
-      "Show logs",
-      "Shows the app's latest log lines with secrets masked. Read-only.",
-    ],
+  // Checks that run in the sidebar through OpsCrew's read-only MCP tools. Verify and the security
+  // check write their report into the repository, as in the terminal; none changes the deployment.
+  const checks = {
+    liveStatus: { tool: "opscrew_status", title: "Checking status" },
+    verify: { tool: "opscrew_verify", title: "Verifying the deployment" },
+    logs: { tool: "opscrew_logs", title: "Reading logs" },
+    snapshots: { tool: "opscrew_snapshots", title: "Listing snapshots" },
+    drift: { tool: "opscrew_drift", title: "Checking for drift" },
+    secure: { tool: "opscrew_secure", title: "Security check" },
+    advise: { tool: "opscrew_advise", title: "Advice" },
   };
+  async function checkOptions(kind) {
+    if (kind === "logs") {
+      const choice = await ui.showQuickPick(
+        [
+          { label: "Latest lines", description: "Default", args: {} },
+          { label: "Last 15 minutes", args: { since: "15m" } },
+          { label: "Last hour", args: { since: "1h" } },
+          { label: "Last day", args: { since: "1d" } },
+          {
+            label: "The failed version's lines",
+            detail: "What a new version printed before it failed its checks",
+            args: { failed: true },
+          },
+          { label: "Another service…", detail: "A worker, cron job, cron or edge", service: true, args: {} },
+        ],
+        { title: "OpsCrew · Logs · " + app + " / " + env, placeHolder: "Secrets are masked. Read-only." },
+      );
+      if (!choice) return;
+      if (!choice.service) return choice.args;
+      const service = await ui.showInputBox({
+        title: "OpsCrew · Logs · service",
+        prompt: "The service's name as the plan names it, or cron or edge",
+        placeHolder: "worker",
+        ignoreFocusOut: true,
+        validateInput: (v) =>
+          /^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$/.test(v.trim()) ? undefined : "Use the service's name.",
+      });
+      return service?.trim() ? { service: service.trim() } : undefined;
+    }
+    if (kind === "secure") {
+      const choice = await ui.showQuickPick(
+        [
+          { label: "Security check", description: "Default", args: {} },
+          { label: "Without the online lookup", detail: "Skips the online dependency lookup", args: { offline: true } },
+          {
+            label: "Deep check",
+            detail: "Adds Lynis, ssh-audit and testssl.sh. Takes longer and uses server resources.",
+            args: { deep: true },
+          },
+        ],
+        {
+          title: "OpsCrew · Security check · " + app + " / " + env,
+          placeHolder: "Writes opscrew/SECURITY_REPORT.md. Changes nothing in the deployment.",
+        },
+      );
+      return choice?.args;
+    }
+    return {};
+  }
   async function liveCheck(kind) {
-    if (!root || sample || !model || !permitted() || !Object.hasOwn(liveTexts, kind)) return;
+    if (!root || sample || !model || !permitted() || !Object.hasOwn(checks, kind)) return;
     if (!files.some((f) => f.id === "design")) return;
     if (!targetAvailable()) throw Error("Finish or close the active OpsCrew task for this project first.");
     const snap = selections();
-    const file = await pickBuild();
-    if (!file || !still(snap)) return;
-    const node = await engine.nodeBinary();
-    const args = project.argumentsFor(kind, app, env);
-    const [title, effect] = liveTexts[kind];
-    const ok = await ui.showInformationMessage(
-      title + "?",
-      {
-        modal: true,
-        detail: [
-          root,
-          "App · " + app + "   /   Environment · " + env,
-          file,
-          "opscrew " + args.join(" "),
-          effect,
-        ].join("\n\n"),
-      },
-      "Open terminal",
-    );
-    if (ok !== "Open terminal" || !still(snap)) return;
-    if (!targetAvailable()) throw Error("Finish or close the active OpsCrew task for this project first.");
-    openTerminal(title, file, node, args);
+    const args = await checkOptions(kind);
+    if (!args || !still(snap)) return;
+    await startRun(kind, undefined, args);
+  }
+  // Plan choices: the user's answers to what OpsCrew asks while planning, for this project, app and
+  // environment, in memory only. Sent to the plan and to the apply of that plan, never guessed.
+  const choiceStore = new Map();
+  const choiceKey = () => [root, app, env].join("\0");
+  const choicesFor = () => (sample ? {} : { ...(choiceStore.get(choiceKey()) || {}) });
+  const choiceText = {
+    engine: { auto: "Engine: automatic", tofu: "OpenTofu", terraform: "Terraform" },
+    passwordLogins: { off: "Password logins off", keep: "Password logins kept" },
+    publicImage: { true: "Public image", false: "Private image" },
+  };
+  function choiceWords(c) {
+    const out = [];
+    for (const name of ["engine", "passwordLogins", "publicImage"])
+      if (c[name] !== undefined) out.push(choiceText[name][String(c[name])]);
+    if (c.replaceTokens) out.push("Resend the " + c.replaceTokens.join(" and ") + " token");
+    if (c.pagesVerification) out.push("Pages verification set");
+    if (c.skipOtherAppsCheck) out.push("Other-apps check skipped");
+    return out;
+  }
+  const choiceItems = [
+    { id: "engine", label: "IaC engine" },
+    { id: "passwordLogins", label: "Password logins", detail: "A server you have, when OpsCrew asks" },
+    { id: "publicImage", label: "Portainer image", detail: "Your Portainer: whether the app's image is public" },
+    { id: "replaceTokens", label: "Resend tokens", detail: "Your Portainer, after you rotated a token" },
+    { id: "pagesVerification", label: "GitHub Pages verification", detail: "When OpsCrew asks for the value" },
+    {
+      id: "skipOtherAppsCheck",
+      label: "Skip the other-apps check",
+      detail: "Approves nothing: OpsCrew still asks before each change",
+    },
+  ];
+  const choiceValues = {
+    engine: [
+      { label: "Automatic", value: "auto" },
+      { label: "OpenTofu", value: "tofu" },
+      { label: "Terraform", value: "terraform" },
+    ],
+    passwordLogins: [
+      { label: "Turn password logins off", value: "off" },
+      { label: "Keep password logins", value: "keep" },
+    ],
+    publicImage: [
+      { label: "Public image", value: true },
+      { label: "Private image", value: false },
+    ],
+    skipOtherAppsCheck: [{ label: "Skip the other-apps check", value: true }],
+  };
+  async function choiceValue(item, current) {
+    if (Object.hasOwn(choiceValues, item.id)) {
+      const v = await ui.showQuickPick(
+        [...choiceValues[item.id], { label: "Not set", description: "Leave it to OpsCrew", value: undefined }],
+        { title: "OpsCrew · " + item.label },
+      );
+      return v && { value: v.value };
+    }
+    if (item.id === "replaceTokens") {
+      const picked = await ui.showQuickPick(
+        ["repository", "registry"].map((value) => ({
+          label: value === "repository" ? "Repository token" : "Registry token",
+          value,
+          picked: !!current?.includes(value),
+        })),
+        { title: "OpsCrew · " + item.label, canPickMany: true },
+      );
+      return picked && { value: picked.length ? picked.map((p) => p.value) : undefined };
+    }
+    const v = await ui.showInputBox({
+      title: "OpsCrew · " + item.label,
+      prompt: "The verification value OpsCrew asked for. Leave empty to unset.",
+      value: current ?? "",
+      ignoreFocusOut: true,
+      validateInput: (v) => (!v.trim() || /^[\x21-\x7e]{1,256}$/.test(v.trim()) ? undefined : "One value, no spaces."),
+    });
+    return v !== undefined ? { value: v.trim() || undefined } : undefined;
+  }
+  async function planChoices() {
+    if (!root || sample || !permitted()) return;
+    const snap = selections();
+    const key = choiceKey();
+    for (;;) {
+      const c = choicesFor();
+      const pick = await ui.showQuickPick(
+        [
+          ...choiceItems.map((item) => ({
+            ...item,
+            description: c[item.id] === undefined ? "Not set" : choiceWords({ [item.id]: c[item.id] })[0],
+          })),
+          { id: "clear", label: "Clear all choices" },
+        ],
+        {
+          title: "OpsCrew · Plan choices · " + app + " / " + env,
+          placeHolder: "Set only what OpsCrew asked you. Used by the next plan and its apply.",
+        },
+      );
+      if (!pick || !still(snap) || choiceKey() !== key) return;
+      let next;
+      if (pick.id === "clear") next = {};
+      else {
+        const chosen = await choiceValue(pick, c[pick.id]);
+        if (!chosen || !still(snap) || choiceKey() !== key) continue;
+        next = { ...choicesFor(), [pick.id]: chosen.value };
+        if (next[pick.id] === undefined) delete next[pick.id];
+      }
+      runner.toolArguments("opscrew_plan", next);
+      Object.keys(next).length ? choiceStore.set(key, next) : choiceStore.delete(key);
+      // A plan made with other answers is not the one to apply.
+      if (plannedFor()) planned = undefined;
+      send();
+    }
   }
   // Only the newest provision plan, unapplied and made after the deployment plan.
   // Removal, move, rotation and bucket plans belong to other commands.
@@ -702,9 +840,7 @@ function controller(vscode, context) {
     snapshots: {
       label: "List snapshots",
       description: "Read-only",
-      detail: "Show the data snapshots of this environment with their IDs.",
-      title: "List snapshots?",
-      effect: "Lists the environment's snapshots. May contact your servers or provider with the credentials in your terminal. Changes nothing.",
+      detail: "Show the data snapshots of this environment with their IDs, here in the sidebar.",
     },
     drill: {
       label: "Test a restore",
@@ -736,10 +872,11 @@ function controller(vscode, context) {
       Object.entries(recoveries).map(([id, r]) => ({ ...r, id })),
       {
         title: "OpsCrew · Recover · " + app + " / " + env,
-        placeHolder: "Start with the logs or a restore test. Each step asks you again in the terminal.",
+        placeHolder: "Start with the logs or a restore test. The steps that change data ask you again in the terminal.",
       },
     );
     if (!choice || !still(snap) || !Object.hasOwn(recoveries, choice.id)) return;
+    if (choice.id === "snapshots") return startRun("snapshots", undefined, {});
     let snapshot;
     if (choice.id === "restore") {
       snapshot = await ui.showInputBox({
@@ -758,9 +895,7 @@ function controller(vscode, context) {
     const node = await engine.nodeBinary();
     const r = recoveries[choice.id];
     const args = project.argumentsFor(choice.id, app, env, snapshot);
-    const show = choice.id === "snapshots" ? ui.showInformationMessage : ui.showWarningMessage;
-    const ok = await show.call(
-      ui,
+    const ok = await ui.showWarningMessage(
       r.title,
       {
         modal: true,
@@ -880,13 +1015,20 @@ function controller(vscode, context) {
       canApply: !running() && job.kind === "plan" && !!plannedFor(),
       canFinish: !running() && !!job.finish && job.root === root && job.app === app && job.env === env,
       pullRequest: !running() && !!job.pullRequest,
-      canStop: job.state === "waiting" || (job.state === "running" && job.kind === "plan"),
+      canStop: job.state === "waiting" || (job.state === "running" && job.kind !== "apply"),
+      check: Object.hasOwn(checks, job.kind),
     };
   const plannedFor = () =>
     planned && planned.root === root && planned.app === app && planned.env === env && !sample ? planned : undefined;
   function headlineFor(kind, result) {
     const d = result.data;
     if (!result.ok) return "OpsCrew stopped. Its report below says why and what to do next.";
+    if (Object.hasOwn(checks, kind))
+      return kind === "verify"
+        ? "Finished. The report is below and in opscrew/RUNBOOK.md."
+        : kind === "secure"
+          ? "Finished. The report is below and in opscrew/SECURITY_REPORT.md."
+          : "Finished. OpsCrew's report is below.";
     if (kind === "plan")
       return d.upToDate === true
         ? "Nothing to apply: the infrastructure already matches the plan."
@@ -896,11 +1038,13 @@ function controller(vscode, context) {
       ? "Applied. The deploy secrets are not stored yet: finish in the terminal, where OpsCrew asks for the production values."
       : "Applied.";
   }
-  async function startRun(kind, shown) {
+  async function startRun(kind, shown, extra) {
     if (!root || sample || !model || !permitted() || !files.some((f) => f.id === "design")) return;
+    const check = Object.hasOwn(checks, kind) ? checks[kind] : undefined;
+    if (!check && kind !== "plan" && kind !== "apply") return;
     if (!targetAvailable()) throw Error("Finish or close the active OpsCrew task for this project first.");
     const snap = selections();
-    let args = {};
+    let args = check ? extra : kind === "plan" ? choicesFor() : {};
     let source;
     if (kind === "apply") {
       const fromRun = plannedFor();
@@ -909,14 +1053,18 @@ function controller(vscode, context) {
         args = fromRun.args;
         source = fromRun;
       } else if (typeof shown === "string" && applicable(latest) && latest.hash.slice(0, 12) === shown) {
-        args = { planHash: latest.hash };
+        // A plan made in a terminal: the choices set here are the answers sent with it.
+        args = { ...choicesFor(), planHash: latest.hash };
       } else return;
     }
+    const tool = check ? check.tool : kind === "plan" ? "opscrew_plan" : "opscrew_apply";
+    runner.toolArguments(tool, args);
     const file = await pickBuild();
     if (!file || !still(snap)) return;
     const node = await engine.nodeBinary();
     const credentials = await loadCredentials();
-    if (!Object.keys(credentials).length) {
+    // A check without credentials still runs: OpsCrew's report names what it could not reach.
+    if (!check && !Object.keys(credentials).length) {
       const go = await ui.showWarningMessage(
         "No credentials saved",
         {
@@ -942,22 +1090,23 @@ function controller(vscode, context) {
     const current = {
       id: ++jobSerial,
       kind,
-      title: kind === "plan" ? "Planning infrastructure" : "Applying the plan",
+      title: check ? check.title : kind === "plan" ? "Planning infrastructure" : "Applying the plan",
       root,
       app,
       env,
       state: "running",
       steps: [],
+      choices: kind === "plan" ? args : undefined,
     };
     job = current;
-    if (kind === "apply") planned = undefined;
+    if (kind !== "plan" && !check) planned = undefined;
     current.handle = runner.callTool({
       file,
       node,
       root,
       app,
       env,
-      tool: kind === "plan" ? "opscrew_plan" : "opscrew_apply",
+      tool,
       args,
       credentials,
       onProgress(step) {
@@ -984,8 +1133,9 @@ function controller(vscode, context) {
         current.headline = headlineFor(kind, result);
         current.report = result.text;
         if (result.ok && kind === "plan") {
+          // OpsCrew needs the plan's answers again with its apply.
           const args = runner.applyArguments(result.data);
-          if (args) planned = { root: current.root, app: current.app, env: current.env, args };
+          if (args) planned = { root: current.root, app: current.app, env: current.env, args: { ...current.choices, ...args } };
         }
         if (result.ok && kind === "apply") {
           current.finish = result.data.secretsStored === false && typeof result.data.nextStep === "string";
@@ -997,7 +1147,7 @@ function controller(vscode, context) {
       },
       (error) => {
         current.state = "failed";
-        current.headline = error.message;
+        current.headline = current.stopped ? "Stopped. The check changed nothing." : error.message;
         finishRun(current);
       },
     );
@@ -1027,8 +1177,13 @@ function controller(vscode, context) {
   async function stopRun(msg) {
     if (!job || msg.job !== job.id) return;
     if (job.state === "waiting") return answer({ job: job.id, ask: job.ask.id, approve: false });
-    if (job.state !== "running" || job.kind !== "plan") return;
+    if (job.state !== "running" || job.kind === "apply") return;
     const current = job;
+    // A check changes nothing in the deployment: it stops at once.
+    if (Object.hasOwn(checks, current.kind)) {
+      current.stopped = true;
+      return current.handle.stop();
+    }
     const ok = await ui.showWarningMessage(
       "Stop planning?",
       { modal: true, detail: "OpsCrew stops. A plan it already saved stays; nothing is applied." },
@@ -1623,6 +1778,7 @@ function controller(vscode, context) {
         "planRun",
         "applyRun",
         "credentials",
+        "planChoices",
         "terminalRoute",
         "finishTerminal",
         "openPullRequest",
@@ -1807,6 +1963,9 @@ function controller(vscode, context) {
           break;
         case "credentials":
           if (!sample) await manageCredentials();
+          break;
+        case "planChoices":
+          await planChoices();
           break;
         case "terminalRoute":
           await terminalRoute();

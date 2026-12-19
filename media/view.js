@@ -19,6 +19,9 @@ const glyph = {
   cube: "m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10",
   close: "m6 6 12 12M6 18 18 6",
   diff: "M6 3h8l4 4v14H6zM9 10h6m-3-3v6m-3 5h6",
+  shield: "M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6zM9 12l2 2 4-4",
+  lightbulb: "M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3",
+  settings: "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M19 18h1M14 4v4M8 10v4M16 16v4",
   "pull-request":
     "M6 3a2 2 0 1 0 0 4 2 2 0 1 0 0-4M6 7v10m0 0a2 2 0 1 0 0 4 2 2 0 1 0 0-4M18 21a2 2 0 1 0 0-4 2 2 0 1 0 0 4m0-4V9a3 3 0 0 0-3-3h-4m2-2-2 2 2 2",
 };
@@ -261,13 +264,18 @@ function deployment(info) {
   }
   if (info.phases.length) area.append(list);
   area.append(
-    el("p", "caption", "OpsCrew's record on this computer. It is not a live check."),
+    el("p", "caption", "OpsCrew's record on this computer. The checks below look at the live deployment."),
   );
-  if (!data.sample) {
+  const active = data.run && ["running", "waiting"].includes(data.run.state);
+  if (!data.sample && !active) {
+    const check = (label, value, icon, kind = "text") => button(label, () => send("liveCheck", { value }), kind, icon);
     area.append(
-      button("Check status", () => send("liveCheck", { value: "liveStatus" }), info.failed ? "primary" : "text", "reload"),
-      button("Verify deployment", () => send("liveCheck", { value: "verify" }), "text", "check"),
-      button("Show logs", () => send("liveCheck", { value: "logs" }), "text", "file"),
+      check("Check status", "liveStatus", "reload", info.failed ? "primary" : "text"),
+      check("Verify deployment", "verify", "check"),
+      check("Show logs…", "logs", "file"),
+      check("Check for drift", "drift", "diff"),
+      check("Security check…", "secure", "shield"),
+      check("Advice", "advise", "lightbulb"),
     );
   }
   if (!data.sample && info.phases.some((p) => p.id === "provision"))
@@ -277,7 +285,7 @@ function deployment(info) {
       el(
         "p",
         "caption",
-        "To recover, read the logs first. Recover lists snapshots, tests a restore, rolls back or restores data. OpsCrew shows the consequences and asks you to confirm in the terminal.",
+        "To recover, read the logs first. Recover lists snapshots here, and tests a restore, rolls back or restores data in a terminal, where OpsCrew shows the consequences and asks you to confirm.",
       ),
     );
   mount.append(area);
@@ -340,6 +348,8 @@ function runCard(run) {
   if (run.headline) area.append(el("p", run.state === "failed" ? "alert" : "", run.headline));
   if (run.report) {
     const more = el("details");
+    // A check's report is its result: shown open.
+    if (run.check) more.open = true;
     more.append(el("summary", "", "OpsCrew's report"), el("pre", "message", run.report));
     area.append(more);
   }
@@ -420,9 +430,11 @@ function infrastructure(info) {
       ),
     );
   if (!data.sample) {
+    if (data.choices.length) area.append(el("p", "caption", "Plan choices · " + data.choices.join(" · ")));
     if (!active)
       area.append(
         button(latest ? "Plan again" : "Plan infrastructure", "planRun", latest ? "text" : "primary", "play"),
+        button(data.choices.length ? "Change plan choices…" : "Plan choices…", "planChoices", "text", "settings"),
       );
     area.append(
       button(
