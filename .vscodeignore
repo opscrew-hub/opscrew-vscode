@@ -5,6 +5,7 @@
 !media/*.css
 !docs/SETUP.md
 !LICENSE
+!NOTICE
 !README.md
 !CHANGELOG.md
 !package.json

@@ -55,4 +55,4 @@ The tests use disposable directories, synthetic inventory and a mocked editor. T
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+OpsCrew for VS Code is licensed under the [Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE) for attribution.
