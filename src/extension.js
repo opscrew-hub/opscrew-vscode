@@ -687,7 +687,213 @@ function controller(vscode, context) {
     envSet: { tool: "opscrew_env_set", title: "Changing how the environment deploys", change: true },
     envRemove: { tool: "opscrew_env_remove", title: "Removing an environment", change: true },
     promote: { tool: "opscrew_promote", title: "Promoting", change: true },
+    addonEnable: { tool: "opscrew_addon_enable", title: "Turning an add-on on", change: true },
+    addonDisable: { tool: "opscrew_addon_disable", title: "Turning an add-on off", change: true },
+    portainerEnable: { tool: "opscrew_portainer_enable", title: "Turning Portainer on", change: true },
+    portainerDisable: { tool: "opscrew_portainer_disable", title: "Turning Portainer off", change: true },
+    valuesSet: { tool: "opscrew_values_set", title: "Setting an app value", change: true },
   };
+  const addonNames = {
+    beszel: ["Beszel", "Server figures and alerts"],
+    "grafana-cloud": ["Grafana Cloud", "Metrics and logs sent to your Grafana Cloud stack"],
+    monitoring: ["Monitoring", "Self-hosted Grafana with metrics and logs"],
+    gitea: ["Gitea", "Git hosting on the app's server"],
+    headscale: ["Headscale", "A private network for your devices"],
+  };
+  const ask = async (title, prompt, check, extra = {}) => {
+    const v = await ui.showInputBox({ title: "OpsCrew · " + title, prompt, ignoreFocusOut: true, ...extra, validateInput: (x) => check(x.trim()) });
+    return v === undefined ? undefined : v.trim();
+  };
+  const hostCheck = (v) =>
+    /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/.test(v)
+      ? undefined
+      : "Use a name such as beszel, or a full name in the app's domain.";
+  const emailList = (v) => v.split(/[\s,;]+/).filter(Boolean);
+  const emailCheck = (v) =>
+    emailList(v).length && emailList(v).every((e) => /^[^\s@]{1,64}@[a-z0-9.-]{1,189}\.[a-z]{2,24}$/i.test(e))
+      ? undefined
+      : "Give one or more email addresses, separated by commas.";
+  const urlCheck = (v) =>
+    /^https:\/\/[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?(\/[^\s]{0,300})?$/.test(v) ? undefined : "Use an https:// address.";
+  const accountCheck = (v) => (/^[A-Za-z0-9._@-]{1,100}$/.test(v) ? undefined : "Use the user or instance ID Grafana shows.");
+  // A subdomain behind Cloudflare Access: its name and the emails Access lets in.
+  async function subdomainAccess(what) {
+    const hostname = await ask(what + " · subdomain", "The subdomain's name, in the app's domain on Cloudflare", hostCheck, {
+      placeHolder: what.toLowerCase(),
+    });
+    if (!hostname) return;
+    const emails = await ask(what + " · who may open it", "Email addresses Cloudflare Access lets in, separated by commas", emailCheck);
+    return emails ? { hostname, allowEmails: emailList(emails) } : undefined;
+  }
+  // An add-on token must be saved as a credential before the run that needs it.
+  async function needToken(name, what) {
+    if (credentialNames().includes(name)) return true;
+    const go = await ui.showWarningMessage(
+      what + " needs its token",
+      {
+        modal: true,
+        detail: "Save " + name + " with Manage Credentials first. It is kept in VS Code's secret storage and sent only to OpsCrew for this run.",
+      },
+      "Add credential…",
+    );
+    if (go === "Add credential…") await manageCredentials();
+    return false;
+  }
+  async function addonOptions(kind) {
+    if (kind === "addonEnable" || kind === "addonDisable") {
+      const pick = await ui.showQuickPick(
+        Object.entries(addonNames).map(([value, [label, description]]) => ({ label, description, value })),
+        { title: "OpsCrew · Turn an add-on " + (kind === "addonEnable" ? "on" : "off") + " · " + app + " / " + env },
+      );
+      if (!pick) return;
+      const addon = pick.value;
+      const name = addonNames[addon][0];
+      if (kind === "addonDisable") {
+        const ok = await confirmChange(
+          "Turn " + name + " off?",
+          [
+            "App · " + app + "   /   Environment · " + env,
+            "OpsCrew plans removing it from the app's server and asks for your approval in the sidebar before each change." +
+              (addon === "beszel" ? " Beszel's history stays; deleting it is terminal-only (opscrew addon disable beszel)." : "") +
+              (addon === "monitoring" ? " For monitoring, OpsCrew writes the plan; apply it from the Infrastructure card." : ""),
+          ],
+          "Continue",
+        );
+        return ok ? { addon } : undefined;
+      }
+      let settings = {};
+      if (addon === "beszel") {
+        const how = await ui.showQuickPick(
+          [
+            { label: "On this server", description: "Reached through an SSH tunnel", value: "local" },
+            { label: "On this server, at a subdomain", description: "Behind Cloudflare Access", value: "subdomain" },
+            { label: "As an agent of my own hub", description: "Sends figures to a Beszel hub you run", value: "agent" },
+          ],
+          { title: "OpsCrew · Beszel · where its dashboard runs" },
+        );
+        if (!how) return;
+        if (how.value === "subdomain") {
+          const access = await subdomainAccess("Beszel");
+          if (!access) return;
+          settings = { access: "subdomain", ...access };
+        } else if (how.value === "agent") {
+          if (!(await needToken("OPSCREW_BESZEL_TOKEN", "Beszel's agent"))) return;
+          const hubUrl = await ask("Beszel · hub", "Your hub's address", urlCheck, { placeHolder: "https://beszel.example.com" });
+          if (!hubUrl) return;
+          const hubKey = await ask(
+            "Beszel · hub key",
+            "The public key your hub shows under Add system",
+            (v) => (/^ssh-ed25519 [A-Za-z0-9+/=]{20,200}$/.test(v) ? undefined : "Paste the key starting with ssh-ed25519."),
+          );
+          if (!hubKey) return;
+          settings = { mode: "agent", hubUrl, hubKey };
+        }
+      } else if (addon === "grafana-cloud") {
+        if (!(await needToken("OPSCREW_GRAFANA_CLOUD_TOKEN", "Grafana Cloud"))) return;
+        const fields = [
+          ["metricsUrl", "Prometheus address", "The remote-write address of your stack's Prometheus", urlCheck],
+          ["metricsUser", "Prometheus user", "The Prometheus user or instance ID", accountCheck],
+          ["logsUrl", "Loki address", "The push address of your stack's Loki", urlCheck],
+          ["logsUser", "Loki user", "The Loki user or instance ID", accountCheck],
+        ];
+        for (const [id, title, prompt, check] of fields) {
+          const v = await ask("Grafana Cloud · " + title, prompt, check);
+          if (!v) return;
+          settings[id] = v;
+        }
+      } else if (addon === "monitoring") {
+        const on = await ui.showQuickPick(
+          [
+            { label: "On the app's server", description: "Needs 4 GB of memory or more", value: "app" },
+            { label: "On a server of its own", value: "server" },
+          ],
+          { title: "OpsCrew · Monitoring · where it runs" },
+        );
+        if (!on) return;
+        settings = { on: on.value };
+      } else if (addon === "gitea") {
+        const email = await ask("Gitea · admin email", "The admin account's email. Leave empty for OpsCrew's default.", (v) =>
+          !v || /^[^\s@]{1,64}@[a-z0-9.-]{1,189}\.[a-z]{2,24}$/i.test(v) ? undefined : "Use an email address.",
+        );
+        if (email === undefined) return;
+        if (email) settings = { adminEmail: email };
+      }
+      const args = { addon, ...settings };
+      runner.toolArguments("opscrew_addon_enable", args);
+      const ok = await confirmChange(
+        "Turn " + name + " on?",
+        [
+          "App · " + app + "   /   Environment · " + env,
+          addon === "monitoring"
+            ? "OpsCrew writes the monitoring plan. Apply it from the Infrastructure card."
+            : "OpsCrew plans the change, shows it with its hash and asks for your approval in the sidebar before it changes the server.",
+        ],
+        "Continue",
+      );
+      return ok ? args : undefined;
+    }
+    if (kind === "portainerEnable") {
+      const how = await ui.showQuickPick(
+        [
+          { label: "Through an SSH tunnel", description: "Default: not reachable from the internet", value: "tunnel" },
+          { label: "At a subdomain", description: "Behind Cloudflare Access", value: "subdomain" },
+        ],
+        { title: "OpsCrew · Turn Portainer on" },
+      );
+      if (!how) return;
+      let args = {};
+      if (how.value === "subdomain") {
+        const access = await subdomainAccess("Portainer");
+        if (!access) return;
+        args = { subdomain: access.hostname, allowEmails: access.allowEmails };
+      }
+      runner.toolArguments("opscrew_portainer_enable", args);
+      const ok = await confirmChange(
+        "Turn Portainer on?",
+        [
+          "OpsCrew installs Portainer CE on the deployment's server and asks for your approval in the sidebar before each change. Its admin password stays on this computer.",
+        ],
+        "Continue",
+      );
+      return ok ? args : undefined;
+    }
+    if (kind === "portainerDisable") {
+      const ok = await confirmChange(
+        "Turn Portainer off?",
+        [
+          "OpsCrew removes Portainer from the server, and its subdomain's tunnel and Access if it has one. Its data stays: deleting it is terminal-only (opscrew portainer disable --delete-data). OpsCrew asks for your approval in the sidebar first.",
+        ],
+        "Continue",
+      );
+      return ok ? {} : undefined;
+    }
+    if (kind === "valuesSet") {
+      const variable = await ask(
+        "Set an app value · " + app + " / " + env,
+        "A declared plain variable (secret: false), as App values lists it",
+        (v) => (/^[A-Z_][A-Z0-9_]{0,63}$/.test(v) ? undefined : "Use the variable's name, such as APP_THEME."),
+        { placeHolder: "APP_THEME" },
+      );
+      if (!variable) return;
+      const value = await ask(
+        variable,
+        "Its plain value. OpsCrew refuses secrets and secret-shaped values: set those in a terminal.",
+        (v) => (v && v.length <= 2000 ? undefined : "Enter a value."),
+      );
+      if (!value) return;
+      const redeploy = await ui.showQuickPick(
+        [
+          { label: "Set it", description: "Used by the next deploy", value: false },
+          { label: "Set it and redeploy", value: true },
+        ],
+        { title: "OpsCrew · " + variable },
+      );
+      if (!redeploy) return;
+      const args = { values: { [variable]: value }, ...(redeploy.value ? { redeploy: true } : {}) };
+      runner.toolArguments("opscrew_values_set", args);
+      return args;
+    }
+  }
   const readOnly = (kind) =>
     Object.hasOwn(liveChecks, kind) || (Object.hasOwn(manageActions, kind) && !manageActions[kind].change);
   const nameRule = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -702,6 +908,7 @@ function controller(vscode, context) {
   }
   async function manageOptions(kind) {
     if (!manageActions[kind].change) return {};
+    if (/^(addon|portainer)|^valuesSet$/.test(kind)) return addonOptions(kind);
     if (kind === "appAdd") {
       const taken = (model?.apps || []).map((a) => a.id);
       const key = (

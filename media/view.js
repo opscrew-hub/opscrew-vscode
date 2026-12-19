@@ -537,18 +537,24 @@ function manageSection() {
       action("Promote to " + data.env + "…", "promote", "arrow"),
       action("Remove " + data.env + "…", "envRemove", "close"),
     );
-  area.append(el("h2", "", "Status"));
+  area.append(row(el("h2", "", "App values"), el("small", "", "Plain values only")));
+  area.append(action("Show app values", "valuesList", "file"), action("Set an app value…", "valuesSet", "settings"));
+  area.append(el("h2", "", "Add-ons and Portainer"));
   area.append(
-    action("App values", "valuesList", "file"),
-    action("Recovery copy", "secretsStatus", "shield"),
-    action("Add-ons", "addonStatus", "cube"),
-    action("Portainer", "portainerStatus", "host"),
+    action("Add-on status", "addonStatus", "cube"),
+    action("Turn an add-on on…", "addonEnable", "plus"),
+    action("Turn an add-on off…", "addonDisable", "close"),
+    action("Portainer status", "portainerStatus", "host"),
+    action("Turn Portainer on…", "portainerEnable", "plus"),
+    action("Turn Portainer off…", "portainerDisable", "close"),
   );
+  area.append(el("h2", "", "Recovery copy"));
+  area.append(action("Recovery copy status", "secretsStatus", "shield"));
   area.append(
     el(
       "p",
       "caption",
-      "OpsCrew asks for your approval in the sidebar before it removes or promotes anything. Status views are read-only and show no secrets.",
+      "OpsCrew asks for your approval in the sidebar before it removes, promotes or changes a server. Status views are read-only and show no secrets.",
     ),
   );
   mount.append(area);

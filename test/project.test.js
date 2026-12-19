@@ -1180,3 +1180,73 @@ test("changing how an environment deploys sends one checked setting", async (t) 
   assert.equal(state.run.report, 'opscrew_portainer_status report {"projectDir":' + JSON.stringify(root) + "}");
   assert.equal(state.run.reload, false);
 });
+test("turning an add-on on asks its settings, needs its token and waits for approval", async (t) => {
+  const setup = await planned(t);
+  const { log, api, root, c } = setup;
+  await fs.copyFile(fakeMcp, path.join(root, "opscrew.js"));
+  const rev = () => log.states.at(-1).revision;
+  api.window.showInformationMessage = async (title, o, action) => action;
+  // Beszel at a subdomain: its name and the emails Access lets in.
+  let script = [(items) => items.find((i) => i.value === "beszel"), (items) => items.find((i) => i.value === "subdomain")];
+  api.window.showQuickPick = async (items) => script.shift()(items);
+  const answers = ["beszel", "me@example.com, you@example.com"];
+  api.window.showInputBox = async (o) => {
+    assert.ok(o.validateInput("-bad") || o.validateInput("not mail"));
+    return answers.shift();
+  };
+  await c.handle({ type: "manage", value: "addonEnable", revision: rev() });
+  let state = await until(log, (s) => s.run?.state === "waiting");
+  c.handle({ type: "answer", job: state.run.id, ask: state.run.ask.id, approve: true });
+  state = await until(log, (s) => s.run?.state === "done");
+  assert.match(
+    state.run.report,
+    /"args":\{"projectDir":.*,"app":".","environment":"prod","addon":"beszel","access":"subdomain","hostname":"beszel","allowEmails":\["me@example.com","you@example.com"\]\}/,
+  );
+  await c.handle({ type: "dismissRun", job: state.run.id });
+  // Grafana Cloud without its token: nothing runs until it is saved.
+  script = [(items) => items.find((i) => i.value === "grafana-cloud")];
+  let warned = 0;
+  api.window.showWarningMessage = async () => {
+    warned++;
+    return undefined;
+  };
+  await c.handle({ type: "manage", value: "addonEnable", revision: rev() });
+  assert.equal(warned, 1);
+  assert.equal(log.states.at(-1).run, undefined);
+  await saveCredential(setup, "OPSCREW_GRAFANA_CLOUD_TOKEN", "grafana-secret-value");
+  script = [(items) => items.find((i) => i.value === "grafana-cloud")];
+  api.window.showQuickPick = async (items) => script.shift()(items);
+  const fields = ["https://prometheus.example.net/api/prom/push", "123456", "https://logs.example.net/loki/api/v1/push", "654321"];
+  api.window.showInputBox = async () => fields.shift();
+  await c.handle({ type: "manage", value: "addonEnable", revision: rev() });
+  state = await until(log, (s) => s.run?.state === "waiting");
+  c.handle({ type: "answer", job: state.run.id, ask: state.run.ask.id, approve: true });
+  state = await until(log, (s) => s.run?.state === "done");
+  assert.match(state.run.report, /"names":\["OPSCREW_GRAFANA_CLOUD_TOKEN"\]/);
+  assert.match(state.run.report, /"metricsUser":"123456","logsUrl":"https:\/\/logs\.example\.net\/loki\/api\/v1\/push","logsUser":"654321"/);
+  assert.ok(!JSON.stringify(log.states).includes("grafana-secret-value"));
+});
+test("Portainer off never deletes its data, and an app value is set as given", async (t) => {
+  const { log, api, root, c } = await planned(t);
+  await fs.copyFile(fakeMcp, path.join(root, "opscrew.js"));
+  const rev = () => log.states.at(-1).revision;
+  api.window.showInformationMessage = async (title, o, action) => action;
+  await c.handle({ type: "manage", value: "portainerDisable", revision: rev() });
+  let state = await until(log, (s) => s.run?.state === "waiting");
+  c.handle({ type: "answer", job: state.run.id, ask: state.run.ask.id, approve: true });
+  state = await until(log, (s) => s.run?.state === "done");
+  assert.match(state.run.report, /"args":\{"projectDir":[^,]*\}/);
+  await c.handle({ type: "dismissRun", job: state.run.id });
+  const inputs = ["APP_THEME", "dark"];
+  api.window.showInputBox = async (o) => {
+    if (inputs.length === 2) assert.ok(o.validateInput("app_theme"));
+    return inputs.shift();
+  };
+  api.window.showQuickPick = async (items) => items.find((i) => i.value === true);
+  await c.handle({ type: "manage", value: "valuesSet", revision: rev() });
+  state = await until(log, (s) => s.run?.state === "waiting");
+  c.handle({ type: "answer", job: state.run.id, ask: state.run.ask.id, approve: false });
+  state = await until(log, (s) => s.run?.state === "done");
+  assert.match(state.run.report, /"values":\{"APP_THEME":"dark"\},"redeploy":true/);
+  assert.match(state.run.report, /"answer":\{"action":"decline"\}/);
+});

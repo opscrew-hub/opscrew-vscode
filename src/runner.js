@@ -32,6 +32,9 @@ const credentialPrefixes = [
   "GITHUB",
   "PORTAINER",
   "OPSCREW_CONTROLLER",
+  // The add-on tokens OpsCrew reads: Grafana Cloud's access policy token and a Beszel hub's token.
+  "OPSCREW_GRAFANA_CLOUD",
+  "OPSCREW_BESZEL",
 ];
 const credentialPattern = new RegExp("^(" + credentialPrefixes.join("|") + ")_[A-Z0-9_]{1,60}$");
 const knownCredentials = [
@@ -55,6 +58,8 @@ const knownCredentials = [
   ["CLOUDFLARE_API_TOKEN", "Cloudflare"],
   ["GITHUB_TOKEN", "GitHub"],
   ["PORTAINER_API_KEY", "Portainer"],
+  ["OPSCREW_GRAFANA_CLOUD_TOKEN", "Grafana Cloud add-on"],
+  ["OPSCREW_BESZEL_TOKEN", "Beszel hub token"],
 ].map(([name, label]) => ({ name, label }));
 const validCredential = (name) => typeof name === "string" && credentialPattern.test(name);
 
@@ -122,6 +127,15 @@ const isFolder = (v) =>
   typeof v === "string" &&
   /^[A-Za-z0-9_][A-Za-z0-9._-]*(\/[A-Za-z0-9_][A-Za-z0-9._-]*){0,15}$/.test(v) &&
   v.length <= 200;
+const addons = ["monitoring", "gitea", "headscale", "beszel", "grafana-cloud"];
+const isAddon = (v) => addons.includes(v);
+// A subdomain label or a full host name in the app's zone.
+const isHost = (v) =>
+  typeof v === "string" && v.length <= 253 && /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/.test(v);
+const isEmail = (v) => typeof v === "string" && v.length <= 254 && /^[^\s@]{1,64}@[a-z0-9.-]{1,189}\.[a-z]{2,24}$/i.test(v);
+const isEmails = (v) => Array.isArray(v) && v.length >= 1 && v.length <= 20 && v.every(isEmail);
+const isUrl = (v) => typeof v === "string" && /^https:\/\/[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?(\/[^\s]{0,300})?$/.test(v);
+const isAccount = (v) => typeof v === "string" && /^[A-Za-z0-9._@-]{1,100}$/.test(v);
 const choiceRules = {
   engine: (v) => ["auto", "tofu", "terraform"].includes(v),
   passwordLogins: (v) => v === "off" || v === "keep",
@@ -181,6 +195,44 @@ const toolRules = {
     build: (v) => v === "github" || v === "runner",
   },
   opscrew_promote: { to: isName },
+  opscrew_addon_enable: {
+    addon: isAddon,
+    mode: (v) => v === "hub" || v === "agent",
+    access: (v) => v === "local" || v === "subdomain",
+    hostname: isHost,
+    allowEmails: isEmails,
+    hubUrl: isUrl,
+    hubKey: (v) => typeof v === "string" && /^ssh-ed25519 [A-Za-z0-9+/=]{20,200}$/.test(v),
+    metricsUrl: isUrl,
+    metricsUser: isAccount,
+    logsUrl: isUrl,
+    logsUser: isAccount,
+    logSampling: (v) => Number.isInteger(v) && v >= 1 && v <= 100,
+    on: (v) => v === "app" || v === "server",
+    adminEmail: isEmail,
+    skipOtherAppsCheck: isBool,
+  },
+  opscrew_addon_disable: { addon: isAddon },
+  // Deleting Portainer's data is terminal-only: deleteData is never sent.
+  opscrew_portainer_enable: { subdomain: isHost, allowEmails: isEmails, skipOtherAppsCheck: isBool },
+  opscrew_portainer_disable: {},
+  opscrew_values_set: {
+    values: (v) =>
+      !!v &&
+      typeof v === "object" &&
+      !Array.isArray(v) &&
+      Object.keys(v).length >= 1 &&
+      Object.keys(v).length <= 20 &&
+      Object.entries(v).every(
+        ([name, value]) =>
+          /^[A-Z_][A-Z0-9_]{0,63}$/.test(name) &&
+          typeof value === "string" &&
+          value.length >= 1 &&
+          value.length <= 2000 &&
+          !/[\x00-\x1f\x7f]/.test(value),
+      ),
+    redeploy: isBool,
+  },
 };
 // Which of the selected app and environment each tool takes; the rest take both.
 const toolScopes = {
@@ -191,6 +243,8 @@ const toolScopes = {
   opscrew_env_remove: ["app"],
   opscrew_env_set: ["app"],
   opscrew_promote: ["app"],
+  opscrew_portainer_enable: [],
+  opscrew_portainer_disable: [],
 };
 function toolArguments(tool, input = {}) {
   const rules = Object.hasOwn(toolRules, tool) ? toolRules[tool] : undefined;

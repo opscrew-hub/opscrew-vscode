@@ -179,6 +179,32 @@ test("app and environment changes take only valid names and folders", () => {
   assert.throws(() => args("opscrew_promote", { to: "prod", overrideCheck: true }));
 });
 
+test("add-ons, Portainer and plain values take only checked settings", () => {
+  const args = runner.toolArguments;
+  const beszel = { addon: "beszel", access: "subdomain", hostname: "beszel", allowEmails: ["me@example.com"] };
+  assert.deepEqual(args("opscrew_addon_enable", beszel), beszel);
+  const agent = { addon: "beszel", mode: "agent", hubUrl: "https://hub.example.com", hubKey: "ssh-ed25519 " + "A".repeat(68) };
+  assert.deepEqual(args("opscrew_addon_enable", agent), agent);
+  for (const bad of [
+    { addon: "wordpress" },
+    { addon: "beszel", hostname: "-x" },
+    { addon: "beszel", allowEmails: ["not an email"] },
+    { addon: "beszel", hubUrl: "http://hub.example.com" },
+    { addon: "beszel", hubKey: "ssh-rsa AAAA" },
+    { addon: "grafana-cloud", logSampling: 0 },
+    { addon: "gitea", database: "mysql" },
+  ])
+    assert.throws(() => args("opscrew_addon_enable", bad), JSON.stringify(bad));
+  assert.throws(() => args("opscrew_portainer_disable", { deleteData: true }));
+  assert.deepEqual(args("opscrew_values_set", { values: { APP_THEME: "dark" }, redeploy: true }), {
+    values: { APP_THEME: "dark" },
+    redeploy: true,
+  });
+  for (const values of [{}, { app_theme: "x" }, { APP_THEME: "" }, { APP_THEME: "a\nb" }, []])
+    assert.throws(() => args("opscrew_values_set", { values }), JSON.stringify(values));
+  assert.ok(runner.validCredential("OPSCREW_GRAFANA_CLOUD_TOKEN") && runner.validCredential("OPSCREW_BESZEL_TOKEN"));
+});
+
 test("each tool gets only the app and environment it takes", async () => {
   const seen = async (tool, args) =>
     (await runner.callTool({ ...target, app: "web", env: "staging", tool, args }).done).data.seen.args;

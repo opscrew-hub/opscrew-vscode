@@ -33,7 +33,17 @@ async function call(msg) {
       },
     });
   }
-  const dialog = ["opscrew_apply", "opscrew_app_remove", "opscrew_env_remove", "opscrew_promote"];
+  const dialog = [
+    "opscrew_apply",
+    "opscrew_app_remove",
+    "opscrew_env_remove",
+    "opscrew_promote",
+    "opscrew_addon_enable",
+    "opscrew_addon_disable",
+    "opscrew_portainer_enable",
+    "opscrew_portainer_disable",
+    "opscrew_values_set",
+  ];
   if (!dialog.includes(name)) {
     // The read-only checks: one progress line, then a report naming the tool and its arguments.
     progress(1, "Reading " + name.replace("opscrew_", ""));
