@@ -145,8 +145,87 @@ async function call(msg) {
     },
   });
 }
-process.stdin.setEncoding("utf8");
-process.stdin.on("data", (chunk) => {
+// The CLI's event mode (protocol 1): a stand-in for rollback, restore, the restore test and
+// provision. It reports whether a password arrived (its length), never the value.
+function events(argv) {
+  const out = (m) => process.stdout.write(JSON.stringify(m) + "\n");
+  const cmd = argv.slice(0, argv.indexOf("--ui"));
+  let id = 0;
+  const pending = new Map();
+  const asked = (m) =>
+    new Promise((resolve) => {
+      const n = m.id ?? ++id;
+      pending.set(n, { m: { type: "ask", ...m, id: n }, resolve });
+      out({ type: "ask", ...m, id: n });
+    });
+  let rest = "";
+  process.stdin.setEncoding("utf8");
+  process.stdin.on("data", (chunk) => {
+    rest += chunk;
+    const lines = rest.split("\n");
+    rest = lines.pop();
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      const a = JSON.parse(line);
+      const p = pending.get(a.id);
+      if (!p) { out({ type: "invalid", id: a.id, message: "Nothing asked." }); continue; }
+      pending.delete(a.id);
+      p.resolve(a);
+    }
+  });
+  process.stdin.on("end", () => {
+    for (const p of pending.values()) p.resolve({ cancel: true });
+    pending.clear();
+  });
+  const stop = (code) => { out({ type: "result", ok: false, exitCode: 3, code, message: "Cancelled. Nothing was changed.", hint: "Run opscrew " + cmd.join(" ") + " again." }); process.exit(0); };
+  const ok = (extra = {}) => { out({ type: "result", ok: true, exitCode: 0, ...extra }); process.exit(0); };
+  out({ type: "hello", protocol: 1, version: "0.2.18", client: argv[argv.indexOf("--ui-client") + 1] });
+  out({ type: "progress", stream: "stdout", text: "Running opscrew \x1b[1m" + cmd.join(" ") + "\x1b[0m" });
+  (async () => {
+    if (cmd[0] === "rollback" || cmd[0] === "restore") {
+      if (cmd[0] === "restore" && !cmd.includes("--drill")) {
+        const db = await asked({ kind: "select", message: "Which database?", options: [{ value: "main", label: "main" }, { value: "jobs", label: "jobs", hint: "the queue" }], initial: "main" });
+        if (db.cancel) return stop("CANCELLED");
+        out({ type: "progress", stream: "stdout", text: "Database " + db.value });
+      }
+      const phrase = cmd.includes("--drill") ? "shop-drill" : "shop";
+      const yes = await asked({ kind: "approval", title: "Roll back shop (prod)", lines: ["Returns to v1.2.2", "The database stays as it is."], planHash: "sha256:" + "e".repeat(64), phrase });
+      if (yes.cancel || yes.value !== phrase) return stop("APPROVAL_REFUSED");
+      return ok();
+    }
+    if (cmd[0] === "provision" && cmd.includes("--plan-only")) {
+      const use = await asked({ kind: "confirm", message: "Use this hosting account?", initial: true });
+      if (use.cancel) return stop("CANCELLED");
+      let name = await asked({ kind: "text", message: "Type the app's name", placeholder: "shop" });
+      while (!name.cancel && name.value !== "shop") {
+        out({ type: "invalid", id: 2, message: 'Type exactly "shop".' });
+        name = await asked({ id: 2, kind: "text", message: "Type the app's name", placeholder: "shop" });
+      }
+      if (name.cancel) return stop("CANCELLED");
+      const parts = await asked({ kind: "multiselect", message: "What to set up?", options: [{ value: "app", label: "The app" }, { value: "db", label: "Its database" }], initial: ["app"], required: true });
+      if (parts.cancel) return stop("CANCELLED");
+      out({ type: "progress", stream: "stdout", text: "Parts " + parts.value.join(",") + "; account " + use.value });
+      return ok({ planHash: "sha256:" + "d".repeat(64) });
+    }
+    if (cmd[0] === "provision" && cmd.includes("--approve")) {
+      const yes = await asked({ kind: "approval", title: "Apply infrastructure plan", lines: ["1 to create"], planHash: cmd[cmd.indexOf("--approve") + 1] });
+      if (yes.cancel || yes.value !== true) return stop("APPROVAL_REFUSED");
+      out({ type: "progress", stream: "stdout", text: "Applied " + cmd[cmd.indexOf("--approve") + 1] });
+      return ok();
+    }
+    if (cmd[0] === "provision") {
+      const secret = await asked({ kind: "password", message: "DATABASE_URL for production" });
+      if (secret.decline) { out({ type: "result", ok: false, exitCode: 3, code: "PASSWORD_DECLINED", message: "Stopped before any change.", hint: "Run opscrew " + cmd.join(" ") + " in a terminal." }); process.exit(0); }
+      if (secret.cancel) return stop("CANCELLED");
+      out({ type: "progress", stream: "stdout", text: "Stored a value of " + secret.value.length + " characters." });
+      return ok();
+    }
+    stop("UNSUPPORTED");
+  })();
+}
+if (process.argv.includes("--ui")) events(process.argv.slice(2));
+else process.stdin.setEncoding("utf8");
+if (!process.argv.includes("--ui")) process.stdin.on("data", (chunk) => {
   buffer += chunk;
   const lines = buffer.split("\n");
   buffer = lines.pop();
@@ -162,4 +241,4 @@ process.stdin.on("data", (chunk) => {
     }
   }
 });
-process.stdin.on("end", () => process.exit(0));
+if (!process.argv.includes("--ui")) process.stdin.on("end", () => process.exit(0));

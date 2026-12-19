@@ -101,7 +101,7 @@ The card then shows the newest saved plan for the selected app and environment: 
 
 **Apply this plan** (after a sidebar plan) or **Apply** (for the newest saved plan) runs OpsCrew for exactly those plans. Before it changes anything, OpsCrew asks for your approval, and the Run card shows the request: what it changes and the plan's hash. Choose **Approve** or **Decline**. When a plan deletes or replaces something, type the name OpsCrew asks for; **Approve** stays disabled until it matches, and OpsCrew checks it again. A notification tells you when OpsCrew is waiting. **Decline** stops the run without a change. Keep VS Code open until the run finishes.
 
-Applying changes real infrastructure and can cost money. When the deploy secrets still need your production values, the card says so: **Finish in terminal…** runs `opscrew provision`, which finds no infrastructure change, then asks for the values and stores them in GitHub.
+Applying changes real infrastructure and can cost money. When the deploy secrets still need your production values, the card says so: **Finish deployment…** runs `opscrew provision`, which finds no infrastructure change, then asks for the values and stores them in GitHub. With OpsCrew 0.2.18 or later choose **Run in the sidebar**: each value is a masked input, sent only to OpsCrew and never stored or shown. **Use a terminal instead** on its card stops before any change. **Open terminal** runs it in a terminal.
 
 ### Plan choices
 
@@ -116,7 +116,7 @@ When OpsCrew's report asks you to choose something, set it with **Plan choices�
 
 The card lists the choices set. They apply to the selected app and environment, are sent with the next plan and again with its apply, as OpsCrew requires, and last until VS Code closes. Changing a choice drops a sidebar plan made with the old ones; plan again. Nothing is chosen for you.
 
-**Use a terminal…** plans or applies in a terminal instead, with the credentials in your terminal's environment. Use it when OpsCrew says a step must run in the terminal, for example on a hosting account.
+**Use a terminal…** plans or applies with OpsCrew's own flow, which asks every question OpsCrew has, for example on a hosting account. With OpsCrew 0.2.18 or later choose **Run in the sidebar** (or **Apply in the sidebar**): each question opens a VS Code picker or input, each approval is a card, and a plan made this way offers **Apply this plan…** in the Run card. **Open terminal** uses your terminal and its environment instead.
 
 ## Follow the deployment
 
@@ -131,10 +131,10 @@ For a fresh observation, use the live checks. Each runs in the sidebar with your
 - **Security check…** re-runs the scan and policies, checks the server's hardening and probes its ports from outside, and writes `opscrew/SECURITY_REPORT.md`. **Deep check** adds Lynis, ssh-audit and testssl.sh and takes longer.
 - **Advice** lists what OpsCrew suggests changing (size, backups, updates, expiring tokens) with figures. Applying a proposal stays in the terminal: `npx opscrew advise --apply <id>`.
 
-When a phase failed, start with the logs. After provisioning, **Recover…** offers:
+When a phase failed, start with the logs. After provisioning, **Recover…** offers the steps below. Each that changes something offers **Run in the sidebar** (OpsCrew 0.2.18 or later) or **Open terminal**. In the sidebar OpsCrew's questions open as VS Code pickers; a closed one reopens with **Answer…** on the Run card, and **Cancel** stops the command before any change. Its approvals are cards. With an older OpsCrew the Run card says so and offers **Open in terminal**.
 
 - **List snapshots** shows each snapshot's ID in the Run card. Read-only.
-- **Test a restore** (`opscrew restore --drill`) restores the latest snapshot into a throwaway copy with no internet, checks the app and removes the copy. Type `<app>-drill` in the terminal to confirm.
+- **Test a restore** (`opscrew restore --drill`) restores the latest snapshot into a throwaway copy with no internet, checks the app and removes the copy. Type `<app>-drill` to confirm.
 - **Roll back the release** (`opscrew rollback`) returns to the previous version. OpsCrew shows the version and how it treats the database before you confirm.
 - **Restore data from a snapshot…** (`opscrew restore <id>`) asks for the snapshot ID. Everything written since the snapshot is lost. OpsCrew copies the current data first and asks you to type the app's name.
 

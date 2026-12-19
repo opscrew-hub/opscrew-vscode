@@ -1453,3 +1453,111 @@ test("the setup check, provider plugins and a placement estimate run read-only w
   assert.match(state.run.report, /"service":"db","provider":"hetzner","location":"fsn1"\}$/);
   assert.match(state.run.report, /"app":"\.","environment":"prod"/);
 });
+async function provisioned(t) {
+  const setup = await planned(t);
+  await fs.copyFile(fakeMcp, path.join(setup.root, "opscrew.js"));
+  await write(
+    setup.root,
+    ".opscrew/state.json",
+    JSON.stringify({ schemaVersion: 1, phases: { provision: { status: "ok", at: "2026-12-18T09:00:00.000Z" } } }),
+  );
+  await setup.c.handle({ type: "refresh" });
+  return { ...setup, rev: () => setup.log.states.at(-1).revision };
+}
+test("a rollback runs in the sidebar through OpsCrew's event mode, its typed approval in a card", async (t) => {
+  const { log, api, c, rev } = await provisioned(t);
+  api.window.showQuickPick = async (items) => items.find((i) => i.id === "rollback");
+  api.window.showWarningMessage = async (title, o, ...actions) => {
+    assert.deepEqual(actions, ["Run in the sidebar", "Open terminal"]);
+    return "Run in the sidebar";
+  };
+  await c.handle({ type: "recover", revision: rev() });
+  let state = await until(log, (s) => s.run?.state === "waiting");
+  assert.equal(state.run.kind, "cliRollback");
+  assert.equal(state.run.ask.phrase, "shop");
+  assert.equal(state.run.ask.kind, undefined);
+  assert.match(state.run.ask.message, /^Roll back shop \(prod\)\nReturns to v1\.2\.2/);
+  assert.match(state.run.ask.planHash, /^sha256:e{64}$/);
+  // A wrong name is not sent; the right one is.
+  c.handle({ type: "answer", job: state.run.id, ask: state.run.ask.id, approve: true, typed: "shap" });
+  assert.equal(log.states.at(-1).run.state, "waiting");
+  c.handle({ type: "answer", job: state.run.id, ask: state.run.ask.id, approve: true, typed: "shop" });
+  state = await until(log, (s) => s.run?.state === "done");
+  assert.match(state.run.headline, /^Done\./);
+  assert.match(state.run.report, /^Running opscrew rollback --app \. --env prod$/m);
+  assert.deepEqual(log.terminals, []);
+});
+test("planning in OpsCrew's own flow answers its questions natively, then applies the plan from the card", async (t) => {
+  const { log, api, c, rev } = await provisioned(t);
+  api.window.showWarningMessage = async (title, o, ...actions) => (actions.includes("Run in the sidebar") ? "Run in the sidebar" : "Continue");
+  const typed = ["shap", "shop"];
+  const prompts = [];
+  api.window.showInputBox = async (o) => {
+    prompts.push([o.prompt, o.password]);
+    return typed.shift();
+  };
+  api.window.showQuickPick = async (items, o) => (o.canPickMany ? items : items.find((i) => i.label === "No"));
+  await c.handle({ type: "planInfra", revision: rev() });
+  let state = await until(log, (s) => s.run?.kind === "cliPlan" && s.run.state === "done");
+  assert.deepEqual(prompts, [["Type the app's name", false], ["Type the app's name", false]]);
+  assert.match(state.run.report, /Parts app,db; account false/);
+  assert.equal(state.run.canApplyCli, true);
+  await c.handle({ type: "applyCliPlan", job: state.run.id, revision: rev() });
+  state = await until(log, (s) => s.run?.kind === "cliApply" && s.run.state === "waiting");
+  assert.equal(state.run.ask.phrase, null);
+  c.handle({ type: "answer", job: state.run.id, ask: state.run.ask.id, approve: true });
+  state = await until(log, (s) => s.run?.kind === "cliApply" && s.run.state === "done");
+  assert.match(state.run.report, new RegExp("Applied " + "d".repeat(64)));
+  assert.deepEqual(log.terminals, []);
+});
+test("a question can be cancelled from the card, which stops the command before any change", async (t) => {
+  const { log, api, c, rev } = await provisioned(t);
+  api.window.showQuickPick = async (items) => items.find((i) => i.id === "restore") ?? undefined;
+  api.window.showInputBox = async () => "20261218T090000Z";
+  api.window.showWarningMessage = async () => "Run in the sidebar";
+  await c.handle({ type: "recover", revision: rev() });
+  let state = await until(log, (s) => s.run?.state === "waiting");
+  // The picker was dismissed: the question stays open in the card.
+  assert.equal(state.run.ask.kind, "select");
+  assert.equal(state.run.canStop, true);
+  c.handle({ type: "answer", job: state.run.id, ask: state.run.ask.id, cancel: true });
+  state = await until(log, (s) => s.run?.state === "failed");
+  assert.match(state.run.headline, /^Stopped before any change/);
+});
+test("the production values are masked inputs that never reach the page", async (t) => {
+  const setup = await planned(t);
+  const { api, c, log, root } = setup;
+  await fs.copyFile(fakeMcp, path.join(root, "opscrew.js"));
+  await saveCredential(setup, "HCLOUD_TOKEN", "x");
+  await c.handle({ type: "planRun", revision: log.states.at(-1).revision });
+  let state = await until(log, (s) => s.run?.state === "done");
+  await c.handle({ type: "applyRun", value: "planned", revision: log.states.at(-1).revision });
+  state = await until(log, (s) => s.run?.state === "waiting");
+  c.handle({ type: "answer", job: state.run.id, ask: state.run.ask.id, approve: true });
+  state = await until(log, (s) => s.run?.state === "done");
+  const value = "postgres-" + Math.random().toString(36).slice(2);
+  const masked = [];
+  api.window.showWarningMessage = async () => "Run in the sidebar";
+  api.window.showInputBox = async (o) => {
+    masked.push(o.password);
+    return value;
+  };
+  await c.handle({ type: "finishTerminal", job: state.run.id, revision: log.states.at(-1).revision });
+  state = await until(log, (s) => s.run?.kind === "cliFinish" && s.run.state === "done");
+  assert.deepEqual(masked, [true]);
+  assert.match(state.run.report, new RegExp("Stored a value of " + value.length + " characters"));
+  assert.ok(!JSON.stringify(log.states).includes(value));
+  assert.deepEqual(log.terminals, []);
+});
+test("with a CLI older than 0.2.18 the Run card says so and opens the same command in a terminal", async (t) => {
+  const { log, api, c, rev, root } = await provisioned(t);
+  await fs.writeFile(path.join(root, "opscrew.js"), "process.stderr.write(\"error: unknown option '--ui'\\n\"); process.exit(1);\n");
+  api.window.showQuickPick = async (items) => items.find((i) => i.id === "drill");
+  api.window.showWarningMessage = async () => "Run in the sidebar";
+  await c.handle({ type: "recover", revision: rev() });
+  const state = await until(log, (s) => s.run?.state === "failed");
+  assert.match(state.run.headline, /needs OpsCrew 0\.2\.18 or later/);
+  assert.equal(state.run.canTerminal, true);
+  await c.handle({ type: "cliTerminal", job: state.run.id, revision: rev() });
+  assert.deepEqual(log.terminals[0].shellArgs.slice(1), ["restore", "--drill", "--app", ".", "--env", "prod"]);
+});

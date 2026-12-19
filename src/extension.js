@@ -6,6 +6,7 @@ const project = require("./project");
 const engine = require("./engine");
 const interview = require("./interview");
 const design = require("./design");
+const events = require("./events");
 const checks = require("./checks");
 const changes = require("./changes");
 const diffs = require("./diffs");
@@ -730,6 +731,23 @@ function controller(vscode, context) {
     restoreConflict && restoreConflict.root === root && restoreConflict.app === app && restoreConflict.env === env && !sample
       ? restoreConflict
       : undefined;
+  // OpsCrew's own commands in event mode (CLI 0.2.18 and later): each question in the Run card or
+  // a native picker, each approval in a card. A terminal stays the alternative.
+  const cliActions = {
+    cliRollback: { title: "Rolling back the release", terminal: "Roll back the release" },
+    cliRestore: { title: "Restoring data from a snapshot", terminal: "Restore data from a snapshot" },
+    cliDrill: { title: "Testing a restore", terminal: "Test a restore" },
+    cliFinish: { title: "Finishing the deployment", terminal: "Finish deployment" },
+    cliPlan: { title: "Planning infrastructure", terminal: "Plan infrastructure" },
+    cliApply: { title: "Applying the plan", terminal: "Apply plan" },
+  };
+  let cliPlanned;
+  const cliPlannedFor = () =>
+    cliPlanned && cliPlanned.root === root && cliPlanned.app === app && cliPlanned.env === env && !sample ? cliPlanned : undefined;
+  async function sidebarOrTerminal(title, detail) {
+    const pick = await ui.showWarningMessage(title, { modal: true, detail }, "Run in the sidebar", "Open terminal");
+    return pick === "Run in the sidebar" ? "sidebar" : pick === "Open terminal" ? "terminal" : undefined;
+  }
   let dbPlanned;
   const dbPlannedFor = () =>
     dbPlanned && dbPlanned.root === root && dbPlanned.app === app && dbPlanned.env === env && !sample ? dbPlanned : undefined;
@@ -1558,15 +1576,17 @@ function controller(vscode, context) {
             (latest.failed.length ? "\n" + plural(latest.failed.length, "policy check") + " failed." : ""),
           file,
           "opscrew " + args.join(" "),
-          "This changes real infrastructure and can cost money. OpsCrew applies only the saved plan with this hash, shows it again in the terminal and asks you to approve it there. Deletes and replaces need the app's name typed.",
+          "This changes real infrastructure and can cost money. OpsCrew applies only the saved plan with this hash, shows it again and asks you to approve it: in a card in the sidebar, or in the terminal. Deletes and replaces need the app's name typed.",
         ].join("\n\n"),
       },
+      "Apply in the sidebar",
       "Apply in terminal",
     );
-    if (ok !== "Apply in terminal" || !(await fresh())) {
-      if (ok === "Apply in terminal") throw Error(stale);
+    if (!ok || !(await fresh())) {
+      if (ok) throw Error(stale);
       return;
     }
+    if (ok === "Apply in the sidebar") return startCli("cliApply", file, node, args);
     openTerminal("Apply plan", file, node, args);
   }
   const recoveries = {
@@ -1580,21 +1600,21 @@ function controller(vscode, context) {
       description: "Throwaway copy",
       detail: "Restore the latest snapshot into a copy with no internet, check the app on it, then remove it.",
       title: "Test a restore?",
-      effect: "Restores the latest snapshot into a throwaway copy with no internet and none of the production .env, starts the app on it and checks it, then removes the copy. Production stays as it is. Uses server resources while it runs. You confirm by typing <app>-drill in the terminal.",
+      effect: "Restores the latest snapshot into a throwaway copy with no internet and none of the production .env, starts the app on it and checks it, then removes the copy. Production stays as it is. Uses server resources while it runs. You confirm by typing <app>-drill where OpsCrew asks.",
     },
     rollback: {
       label: "Roll back the release",
       description: "Changes production",
       detail: "Go back to the version before the one running now.",
       title: "Roll back the release?",
-      effect: "Goes back to the version before the one running now. OpsCrew shows the version it returns to and how it treats the database, and asks you to confirm in the terminal. Depending on that choice, data written since can be lost.",
+      effect: "Goes back to the version before the one running now. OpsCrew shows the version it returns to and how it treats the database, and asks you to confirm. Depending on that choice, data written since can be lost.",
     },
     restore: {
       label: "Restore data from a snapshot…",
       description: "Changes production",
       detail: "Put a snapshot's data back. Everything written since it is lost.",
       title: "Restore this snapshot?",
-      effect: "Puts the snapshot's data back in this environment. Everything written since the snapshot is lost. OpsCrew takes a copy of the current data first and puts it back if the restore fails. You confirm by typing the app's name in the terminal.",
+      effect: "Puts the snapshot's data back in this environment. Everything written since the snapshot is lost. OpsCrew takes a copy of the current data first and puts it back if the restore fails. You confirm by typing the app's name where OpsCrew asks.",
     },
   };
   async function recover() {
@@ -1605,7 +1625,7 @@ function controller(vscode, context) {
       Object.entries(recoveries).map(([id, r]) => ({ ...r, id })),
       {
         title: "OpsCrew · Recover · " + app + " / " + env,
-        placeHolder: "Start with the logs or a restore test. The steps that change data ask you again in the terminal.",
+        placeHolder: "Start with the logs or a restore test. The steps that change data ask you again.",
       },
     );
     if (!choice || !still(snap) || !Object.hasOwn(recoveries, choice.id)) return;
@@ -1628,22 +1648,19 @@ function controller(vscode, context) {
     const node = await engine.nodeBinary();
     const r = recoveries[choice.id];
     const args = project.argumentsFor(choice.id, app, env, snapshot);
-    const ok = await ui.showWarningMessage(
+    const ok = await sidebarOrTerminal(
       r.title,
-      {
-        modal: true,
-        detail: [
+      [
           root,
           "App · " + app + "   /   Environment · " + env + (snapshot ? "   /   Snapshot · " + snapshot : ""),
           file,
           "opscrew " + args.join(" "),
           r.effect,
         ].join("\n\n"),
-      },
-      "Open terminal",
     );
-    if (ok !== "Open terminal" || !still(snap)) return;
+    if (!ok || !still(snap)) return;
     if (!targetAvailable()) throw Error("Finish or close the active OpsCrew task for this project first.");
+    if (ok === "sidebar") return startCli({ drill: "cliDrill", rollback: "cliRollback", restore: "cliRestore" }[choice.id], file, node, args);
     openTerminal(r.label.replace("…", ""), file, node, args);
   }
   // Credentials: values only in VS Code's secret storage, names (never values) in globalState.
@@ -1742,7 +1759,20 @@ function controller(vscode, context) {
       here: job.root === root && job.app === app && job.env === env && !sample,
       state: job.state,
       steps: job.steps.slice(-60),
-      ask: job.ask && { id: job.ask.id, message: job.ask.message, phrase: job.ask.phrase, trust: job.ask.field === "trust" },
+      ask: job.ask && {
+        id: job.ask.id,
+        message: job.ask.message,
+        phrase: job.ask.phrase ?? null,
+        trust: job.ask.field === "trust",
+        // A question of OpsCrew's own command: answered in a native picker or input, never here.
+        ...(job.ask.cli && job.ask.kind !== "approval"
+          ? { kind: job.ask.kind, error: job.ask.error, canDecline: job.ask.kind === "password" }
+          : {}),
+        ...(job.ask.planHash ? { planHash: job.ask.planHash } : {}),
+      },
+      cli: !!job.cli,
+      canTerminal: !running() && !!job.cli && job.noEvents === true,
+      canApplyCli: !running() && job.kind === "cliPlan" && !!cliPlannedFor(),
       headline: job.headline,
       report: job.report,
       canApply: !running() && job.kind === "plan" && !!plannedFor(),
@@ -1750,7 +1780,7 @@ function controller(vscode, context) {
       pullRequest: !running() && !!job.pullRequest,
       // A change stops only by declining its approval; a plan or a read-only run stops any time.
       canStop: job.state === "waiting" || (job.state === "running" && (job.kind === "plan" || readOnly(job.kind))),
-      check: Object.hasOwn(liveChecks, job.kind) || Object.hasOwn(manageActions, job.kind),
+      check: Object.hasOwn(liveChecks, job.kind) || Object.hasOwn(manageActions, job.kind) || !!job.cli,
       reload:
         !running() &&
         job.state === "done" &&
@@ -1939,7 +1969,9 @@ function controller(vscode, context) {
   }
   function answer(msg) {
     const ask = job?.ask;
-    if (!ask || msg.job !== job.id || msg.ask !== ask.id || typeof msg.approve !== "boolean") return;
+    if (!ask || msg.job !== job.id || msg.ask !== ask.id) return;
+    if (ask.cli) return answerCli(ask, msg);
+    if (typeof msg.approve !== "boolean") return;
     let reply = { approve: false };
     if (msg.approve && permitted()) {
       if (ask.phrase !== null) {
@@ -1952,9 +1984,160 @@ function controller(vscode, context) {
     ask.resolve(reply);
     send();
   }
+  // An answer to OpsCrew's own command. The value of a password goes only to OpsCrew's process.
+  function answerCli(ask, msg) {
+    let reply;
+    if (msg.cancel === true) reply = { cancel: true };
+    else if (msg.decline === true && ask.kind === "password") reply = { decline: true };
+    else if (ask.kind === "approval" && typeof msg.approve === "boolean") {
+      if (!msg.approve || !permitted()) reply = ask.phrase === null ? { value: false } : { cancel: true };
+      else if (ask.phrase === null) reply = { value: true };
+      else if (typeof msg.typed === "string" && msg.typed.trim() === ask.phrase) reply = { value: ask.phrase };
+      else return;
+    } else if (Object.hasOwn(msg, "value") && ask.kind !== "approval" && permitted()) reply = { value: msg.value };
+    else return;
+    if (!events.answerLine(ask, reply)) return;
+    job.ask = undefined;
+    job.state = "running";
+    ask.resolve(reply);
+    send();
+  }
+  // Opens the native picker or input for a question; dismissing it leaves the question open.
+  async function openAsk(msg) {
+    const current = job;
+    const ask = current?.ask;
+    if (!ask?.cli || ask.kind === "approval" || msg.job !== current.id || msg.ask !== ask.id) return;
+    const title = "OpsCrew · " + current.title;
+    const open = () => job === current && current.ask === ask;
+    let value;
+    if (ask.kind === "select" || ask.kind === "confirm") {
+      const items =
+        ask.kind === "confirm"
+          ? [{ label: "Yes", value: true }, { label: "No", value: false }].sort((a, b) => (a.value === ask.initial ? -1 : b.value === ask.initial ? 1 : 0))
+          : ask.options.map((o) => ({ label: o.label, description: o.hint, value: o.value })).sort((a, b) => (a.value === ask.initial ? -1 : b.value === ask.initial ? 1 : 0));
+      const pick = await ui.showQuickPick(items, { title, placeHolder: ask.message, ignoreFocusOut: true });
+      if (!pick) return;
+      value = pick.value;
+    } else if (ask.kind === "multiselect") {
+      const picks = await ui.showQuickPick(
+        ask.options.map((o) => ({ label: o.label, description: o.hint, value: o.value, picked: ask.initial.includes(o.value) })),
+        { title, placeHolder: ask.message, canPickMany: true, ignoreFocusOut: true },
+      );
+      if (!picks) return;
+      if (ask.required && !picks.length) return void ui.showWarningMessage("Choose at least one.");
+      value = picks.map((p) => p.value);
+    } else {
+      // Text or a password: one line. A password input is masked and its value is kept nowhere.
+      value = await ui.showInputBox({
+        title,
+        prompt: ask.message,
+        placeHolder: ask.placeholder,
+        value: ask.kind === "text" ? ask.initial : undefined,
+        password: ask.kind === "password",
+        ignoreFocusOut: true,
+        validateInput: (v) => (/[\x00-\x08\x0a-\x1f\x7f]/.test(v) ? "Use one line." : undefined),
+      });
+      if (value === undefined) return;
+    }
+    if (open()) answerCli(ask, { value });
+  }
+  async function startCli(kind, file, node, args) {
+    if (!Object.hasOwn(cliActions, kind) || !targetAvailable()) throw Error("Finish or close the active OpsCrew task for this project first.");
+    const credentials = await loadCredentials();
+    if (!targetAvailable()) throw Error("Finish or close the active OpsCrew task for this project first.");
+    const current = { id: ++jobSerial, kind, title: cliActions[kind].title, root, app, env, state: "running", steps: [], args, cli: { file, node, args } };
+    if (kind === "cliPlan" || kind === "cliApply") cliPlanned = undefined;
+    planned = undefined;
+    job = current;
+    current.handle = events.runCommand({
+      file,
+      node,
+      root,
+      args,
+      credentials,
+      onProgress(step) {
+        if (job !== current) return;
+        current.steps.push(step);
+        if (current.steps.length > 200) current.steps.shift();
+        send();
+      },
+      onAsk(ask) {
+        return new Promise((resolve) => {
+          if (job !== current) return resolve({ cancel: true });
+          current.ask = { ...ask, cli: true, id: ++askSerial, resolve };
+          current.state = "waiting";
+          send();
+          if (ask.kind !== "approval") void openAsk({ job: current.id, ask: current.ask.id });
+          else
+            void ui
+              .showInformationMessage("OpsCrew is waiting for your approval in the sidebar.", "Show")
+              .then((v) => v === "Show" && vscode.commands.executeCommand("opscrew.dashboard.focus"));
+        });
+      },
+    });
+    current.handle.done.then(
+      (result) => {
+        current.state = result.ok ? "done" : "failed";
+        current.report = result.text;
+        current.headline = result.ok
+          ? kind === "cliPlan"
+            ? result.data.planHash
+              ? "Plan ready. Read the report, then apply it from here."
+              : "Finished. OpsCrew's report is below."
+            : kind === "cliFinish"
+              ? "Finished. The deploy secrets are stored; OpsCrew's report is below."
+              : "Done. OpsCrew's report is below."
+          : result.data.code === "CANCELLED" || result.data.code === "APPROVAL_REFUSED"
+            ? "Stopped before any change. OpsCrew's report says what happened."
+            : "OpsCrew stopped. Its report below says why and what to do next.";
+        if (result.ok && kind === "cliPlan" && result.data.planHash)
+          cliPlanned = { root: current.root, app: current.app, env: current.env, hash: result.data.planHash };
+        finishRun(current);
+      },
+      (error) => {
+        current.state = "failed";
+        current.headline = error.message;
+        current.noEvents = error.code === "NO_EVENTS";
+        finishRun(current);
+      },
+    );
+    note = "";
+    send();
+  }
+  // After a CLI without event mode: the same command in a terminal, where OpsCrew asks.
+  async function cliTerminal(msg) {
+    const done = job;
+    if (!done?.cli || msg.job !== done.id || !done.noEvents || running()) return;
+    if (done.root !== root || done.app !== app || done.env !== env || sample) return;
+    if (!targetAvailable()) throw Error("Finish or close the active OpsCrew task for this project first.");
+    openTerminal(cliActions[done.kind].terminal, done.cli.file, done.cli.node, done.cli.args);
+    job = undefined;
+  }
+  // Applies the plan the Run card's CLI plan made, by its hash.
+  async function applyCliPlan(msg) {
+    const shown = cliPlannedFor();
+    if (!shown || !job || msg.job !== job.id || job.kind !== "cliPlan" || running()) return;
+    const ok = await ui.showWarningMessage(
+      "Apply this infrastructure plan?",
+      {
+        modal: true,
+        detail: [
+          root,
+          "App · " + app + "   /   Environment · " + env,
+          "Plan hash " + shown.hash,
+          "This changes real infrastructure and can cost money. OpsCrew applies only this plan, shows it again and asks you to approve it in a card. Deletes and replaces need the app's name typed.",
+        ].join("\n\n"),
+      },
+      "Continue",
+    );
+    if (ok !== "Continue" || cliPlannedFor() !== shown) return;
+    const { file, node } = job.cli;
+    return startCli("cliApply", file, node, project.argumentsFor("apply", app, env, shown.hash));
+  }
   async function stopRun(msg) {
     if (!job || msg.job !== job.id) return;
-    if (job.state === "waiting") return answer({ job: job.id, ask: job.ask.id, approve: false });
+    if (job.state === "waiting")
+      return job.ask.cli ? answer({ job: job.id, ask: job.ask.id, cancel: true }) : answer({ job: job.id, ask: job.ask.id, approve: false });
     if (job.state !== "running" || !(job.kind === "plan" || readOnly(job.kind))) return;
     const current = job;
     // A check changes nothing in the deployment: it stops at once.
@@ -1982,22 +2165,19 @@ function controller(vscode, context) {
     if (!file || !still(snap)) return;
     const node = await engine.nodeBinary();
     const args = project.argumentsFor("finish", app, env);
-    const ok = await ui.showWarningMessage(
-      "Finish in terminal?",
-      {
-        modal: true,
-        detail: [
+    const ok = await sidebarOrTerminal(
+      "Finish the deployment?",
+      [
           root,
           "App · " + app + "   /   Environment · " + env,
           file,
           "opscrew " + args.join(" "),
-          "OpsCrew finds no infrastructure change, then asks for the production values and stores the deploy secrets in GitHub. It asks again before any change.",
+          "OpsCrew finds no infrastructure change, then asks for the production values and stores the deploy secrets in GitHub. It asks again before any change. In the sidebar each value is a masked input, sent only to OpsCrew and never stored or shown.",
         ].join("\n\n"),
-      },
-      "Open terminal",
     );
-    if (ok !== "Open terminal" || !still(snap)) return;
+    if (!ok || !still(snap)) return;
     if (!targetAvailable()) throw Error("Finish or close the active OpsCrew task for this project first.");
+    if (ok === "sidebar") return startCli("cliFinish", file, node, args);
     openTerminal("Finish deployment", file, node, args);
     job = undefined;
   }
@@ -2032,23 +2212,20 @@ function controller(vscode, context) {
     if (!file || !still(snap)) return;
     const node = await engine.nodeBinary();
     const args = project.argumentsFor("planInfra", app, env);
-    const ok = await ui.showWarningMessage(
+    const ok = await sidebarOrTerminal(
       "Plan infrastructure?",
-      {
-        modal: true,
-        detail: [
+      [
           root,
           "App · " + app + "   /   Environment · " + env,
           file,
           "opscrew " + args.join(" "),
-          "Reads your cloud and GitHub with the credentials in your terminal environment. Writes generated infrastructure files and a saved plan under .opscrew. Changes no infrastructure and applies nothing.",
-          "Run only in a project you trust. The terminal will show the plan and its hash.",
+          "Reads your cloud and GitHub: in the sidebar with the credentials saved in VS Code, in a terminal with your terminal's environment. OpsCrew asks its own questions, such as a hosting account's choices. Writes generated infrastructure files and a saved plan under .opscrew. Changes no infrastructure and applies nothing.",
+          "Run only in a project you trust. OpsCrew shows the plan and its hash.",
         ].join("\n\n"),
-      },
-      "Open terminal",
     );
-    if (ok !== "Open terminal" || !still(snap)) return;
+    if (!ok || !still(snap)) return;
     if (!targetAvailable()) throw Error("Finish or close the active OpsCrew task for this project first.");
+    if (ok === "sidebar") return startCli("cliPlan", file, node, args);
     openTerminal("Plan infrastructure", file, node, args);
   }
   const adaptTexts = {
@@ -2557,6 +2734,8 @@ function controller(vscode, context) {
     if (msg.type === "answer") return answer(msg);
     if (msg.type === "dismissRun") return dismissRun(msg);
     if (msg.type === "stopRun") return stopRun(msg);
+    // A question's picker opens while the sidebar is busy too: the command waits for it.
+    if (msg.type === "openAsk") return openAsk(msg);
     if (busy || (msg.revision !== undefined && msg.revision !== revision)) return;
     if (msg.type === "guide") return guide();
     if (
@@ -2584,6 +2763,8 @@ function controller(vscode, context) {
         "manage",
         "terminalRoute",
         "finishTerminal",
+        "cliTerminal",
+        "applyCliPlan",
         "openPullRequest",
       ].includes(msg.type) &&
       msg.revision !== revision
@@ -2778,6 +2959,12 @@ function controller(vscode, context) {
           break;
         case "finishTerminal":
           await finishInTerminal(msg);
+          break;
+        case "cliTerminal":
+          await cliTerminal(msg);
+          break;
+        case "applyCliPlan":
+          await applyCliPlan(msg);
           break;
         case "openPullRequest":
           await openPullRequest(msg);

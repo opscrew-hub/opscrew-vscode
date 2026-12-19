@@ -22,6 +22,7 @@ const glyph = {
   shield: "M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6zM9 12l2 2 4-4",
   lightbulb: "M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3",
   settings: "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M19 18h1M14 4v4M8 10v4M16 16v4",
+  terminal: "M3 5h18v14H3zM7 9l3 3-3 3M12 15h5",
   "pull-request":
     "M6 3a2 2 0 1 0 0 4 2 2 0 1 0 0-4M6 7v10m0 0a2 2 0 1 0 0 4 2 2 0 1 0 0-4M18 21a2 2 0 1 0 0-4 2 2 0 1 0 0 4m0-4V9a3 3 0 0 0-3-3h-4m2-2-2 2 2 2",
 };
@@ -318,13 +319,31 @@ function runCard(run) {
     });
     area.append(steps);
   } else if (run.state === "running") area.append(el("p", "caption", "Starting OpsCrew…"));
-  if (run.ask) {
+  if (run.ask?.kind) {
+    // A question of OpsCrew's own command: answered in VS Code's picker or input (a password's is
+    // masked), which opens by itself; this card reopens it or cancels the command.
+    const ask = el("div", "ask");
+    ask.setAttribute("role", "group");
+    ask.setAttribute("aria-label", "OpsCrew's question");
+    ask.append(el("h3", "", "OpsCrew asks"), el("pre", "message", run.ask.message));
+    if (run.ask.error) ask.append(el("p", "alert", run.ask.error));
+    const reply = (extra) => () => vscode.postMessage({ type: "answer", job: run.id, ask: run.ask.id, ...extra });
+    ask.append(
+      row(
+        live(button(run.ask.kind === "password" ? "Enter it…" : "Answer…", () => vscode.postMessage({ type: "openAsk", job: run.id, ask: run.ask.id }), "primary", "arrow")),
+        ...(run.ask.canDecline ? [live(button("Use a terminal instead", reply({ decline: true }), "text", "close"))] : []),
+        live(button("Cancel", reply({ cancel: true }), "text", "close")),
+      ),
+    );
+    if (run.ask.kind === "password") ask.append(el("p", "caption", "Sent only to OpsCrew. Never stored or shown."));
+    area.append(ask);
+  } else if (run.ask) {
     const ask = el("div", "ask");
     ask.setAttribute("role", "group");
     ask.setAttribute("aria-label", "Approval request");
     ask.append(
       el("h3", "", run.ask.trust ? "Check your Portainer's certificate" : "OpsCrew asks for your approval"),
-      el("pre", "message", run.ask.message),
+      el("pre", "message", run.ask.message + (run.ask.planHash ? "\n\nPlan hash " + run.ask.planHash : "")),
     );
     if (typed.ask !== run.ask.id) typed = { ask: run.ask.id, value: "" };
     const approve = live(
@@ -360,7 +379,9 @@ function runCard(run) {
   }
   const post = (type) => () => send(type, { job: run.id });
   if (run.canApply) area.append(button("Apply this plan", () => send("applyRun", { value: "planned" }), "primary", "play"));
-  if (run.canFinish) area.append(button("Finish in terminal…", post("finishTerminal"), "primary", "play"));
+  if (run.canFinish) area.append(button("Finish deployment…", post("finishTerminal"), "primary", "play"));
+  if (run.canApplyCli) area.append(button("Apply this plan…", post("applyCliPlan"), "primary", "play"));
+  if (run.canTerminal) area.append(button("Open in terminal", post("cliTerminal"), "primary", "terminal"));
   if (run.pullRequest) area.append(button("Open pull request", post("openPullRequest"), "text", "pull-request"));
   if (run.reload && run.here) area.append(button("Reload inventory", "inventory", "primary", "reload"));
   if (run.canResolveRestore) area.append(button("Choose which side to keep…", () => send("manage", { value: "recoveryRestore" }), "primary", "play"));

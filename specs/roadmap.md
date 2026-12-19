@@ -8,7 +8,7 @@ The sidebar already switches projects, apps and environments, reads local invent
 
 ## Distribution
 
-The 0.17.0 preview supports a [manual CLI installation](../docs/SETUP.md). Keep onboarding available before CLI selection. The first candidate for bundling is OpsCrew **0.2.18**, once released and verified. Follow the [marketplace release plan](../docs/PUBLISHING.md) for the Visual Studio Marketplace, Open VSX and GitHub Releases.
+The 0.18.0 preview supports a [manual CLI installation](../docs/SETUP.md). Keep onboarding available before CLI selection. The first candidate for bundling is OpsCrew **0.2.18**, once released and verified. Follow the [marketplace release plan](../docs/PUBLISHING.md) for the Visual Studio Marketplace, Open VSX and GitHub Releases.
 
 ## Delivery order
 
@@ -28,6 +28,7 @@ The 0.17.0 preview supports a [manual CLI installation](../docs/SETUP.md). Keep 
 | [012](012-interview-all-targets/spec.md) · Preview 0.15.0 | The interview for every target | Answer the interview for a server you have, your Portainer, a hosting account, serverless services and component questions in the sidebar. | Saved addresses never reach the page. Credentials go only to OpsCrew's process. The Portainer's certificate is trusted in a card. |
 | [013](013-design-all-targets/spec.md) · Preview 0.16.0 | Design for every target | Show OpsCrew's option for a server you have, your Portainer, a hosting account or a serverless service, and save it. | The option saved is exactly the one shown, once. A server's host key is confirmed in a card. |
 | [014](014-setup-restore/spec.md) · Preview 0.17.0 | Setup check, provider plugins, placement estimate and recovery restore | Run the preflight, list plugins, estimate a service on its own server, and restore local files from the recovery copy. | The key file stays outside the repository and is sent as a path. A conflict writes nothing until the user picks a side. |
+| [015](015-cli-events/spec.md) · Preview 0.18.0 | OpsCrew's own commands in the sidebar | Run the restore test, rollback, data restore, the deployment's finish and OpsCrew's own plan and apply through the CLI's event mode (0.2.18), with every question in a picker and every approval in a card. | Passwords stay out of the page and storage. The sidebar sends only answers; OpsCrew checks each. A terminal stays the alternative. |
 
 **First release boundary**  
 Start with 001 alone. It removes the first extended question-and-answer session and gives us a pattern to reuse for design choices. Keep the current terminal actions available until each replacement handles cancellation, errors and unsupported installations. Do not bundle deployment permissions into the interview release.
