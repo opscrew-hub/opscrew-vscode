@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.0 · Preview
+
+- Set up a runner machine over SSH (the SSH agent or a key file's path, optional hardening and firewall), change its hardening or remove it. OpsCrew asks you to confirm the host key and approve each plan in the sidebar.
+- Switch the app to its database's standby: OpsCrew's plan first, then the switch for exactly that plan, with the server name typed.
+- See the credentials and their age, the pull-request previews and a domain's availability with prices. All read-only.
+- Set a folder outside the repository for the recovery copy, and make a new recovery key saved outside the repository.
+
 ## 0.13.0 · Preview
 
 - Turn add-ons on and off in the Inventory tab: Beszel (on this server, at a subdomain behind Cloudflare Access or as an agent of your hub), Grafana Cloud, monitoring, Gitea and Headscale. Each asks only what it needs, and OpsCrew asks for your approval before it changes the server.

@@ -175,6 +175,15 @@ The same tab has these sections. Every change runs OpsCrew in the sidebar, and O
 
 When a token is missing, the sidebar asks you to save it with **Manage Credentials** first.
 
+## Runner machines, the database standby and the recovery copy
+
+- **Set up a runner machine…** asks for its name, address, SSH user and port, and how OpsCrew logs in: the SSH agent or a key file. OpsCrew reads the key file; the sidebar sends only its path. Optionally harden SSH and turn on a firewall, with the addresses that may reach SSH. OpsCrew asks you to confirm the machine's host key and approve its setup plan in the Run card. Then choose the machine under **How <env> deploys…**.
+- **Change hardening…** turns SSH hardening or the firewall on or off. **Remove a runner machine…** undoes OpsCrew's setup and forgets the login; type its name to approve.
+- **Switch to the standby…** first shows OpsCrew's plan for switching the app to its database's standby. Nothing changes. After reading it, choose **Switch to the standby…** in the Run card: OpsCrew promotes the standby for exactly that plan and asks you to type the server name. The old primary stops for good.
+- **Credentials and their age** lists the environment's credentials and your tokens with their dates, never a value. Rotate one in a terminal: `npx opscrew rotate <name>`.
+- **Previews** lists the pull-request previews of a preview environment. **Check a domain…** shows whether a domain can be bought, with prices, at Cloudflare or every registrar set up. Buying or connecting one stays in a terminal.
+- **Recovery copy folder…** sets a folder outside the repository, such as a synced drive, that also gets the recovery copy, or stops it. **New recovery key…** writes a new key once to a file you choose outside the repository, re-encrypts the copy and proposes it in a pull request. OpsCrew asks for your approval at each step.
+
 ## Troubleshooting
 
 | Symptom | What to check |
