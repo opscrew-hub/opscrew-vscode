@@ -157,7 +157,23 @@ The **Inventory** tab's **Apps and environments** section works on the selected 
 - **Promote to <env>…** (not prod) deploys the image or build of the environment it is promoted from. OpsCrew checks the source and shows what it deploys, with its hash, in the approval card.
 - **Remove <env>…** (not prod) removes the environment's files and local data. OpsCrew refuses while it is deployed or another environment is promoted from it. Type its name in the approval card.
 
-**Status** shows read-only views: **App values** (declared variables, with plain values only and never secrets), **Recovery copy** (the encrypted copy of OpsCrew's local files), **Add-ons** and **Portainer**.
+## App values, add-ons and Portainer
+
+The same tab has these sections. Every change runs OpsCrew in the sidebar, and OpsCrew asks for your approval in the Run card before it changes anything.
+
+- **Show app values** lists the app's declared variables, with plain values only and never secrets. **Set an app value…** sets one declared plain variable (`secret: false`), optionally redeploying. OpsCrew refuses secrets and secret-shaped values: set those in a terminal with `opscrew values set`.
+- **Turn an add-on on…** asks only what the add-on needs:
+  - **Beszel:** on this server through an SSH tunnel, at a subdomain behind Cloudflare Access (its name and the emails let in), or as an agent of your own hub (its address and public key). The agent needs `OPSCREW_BESZEL_TOKEN` saved under credentials.
+  - **Grafana Cloud:** your stack's Prometheus and Loki addresses and users. Save `OPSCREW_GRAFANA_CLOUD_TOKEN` first.
+  - **Monitoring:** on the app's server (4 GB of memory or more) or a server of its own. OpsCrew writes the plan; apply it from the Infrastructure card.
+  - **Gitea:** an optional admin email. **Headscale:** OpsCrew's defaults.
+
+  Other settings keep OpsCrew's defaults. To change one, use `opscrew addon enable` in a terminal.
+- **Turn an add-on off…** removes it from the server. Deleting Beszel's history is terminal-only.
+- **Turn Portainer on…** through an SSH tunnel, or at a subdomain behind Cloudflare Access. Its admin password stays on this computer. **Turn Portainer off…** keeps its data; deleting it is terminal-only (`opscrew portainer disable --delete-data`).
+- **Add-on status**, **Portainer status** and **Recovery copy status** (the encrypted copy of OpsCrew's local files) are read-only.
+
+When a token is missing, the sidebar asks you to save it with **Manage Credentials** first.
 
 ## Troubleshooting
 

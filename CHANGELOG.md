@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.13.0 · Preview
+
+- Turn add-ons on and off in the Inventory tab: Beszel (on this server, at a subdomain behind Cloudflare Access or as an agent of your hub), Grafana Cloud, monitoring, Gitea and Headscale. Each asks only what it needs, and OpsCrew asks for your approval before it changes the server.
+- Turn Portainer on (through an SSH tunnel or at a subdomain) and off. Its data stays; deleting it remains terminal-only.
+- Set a declared plain app value, optionally redeploying.
+- Save the Grafana Cloud and Beszel tokens with **Manage Credentials**. The sidebar asks for a missing token before the run.
+
 ## 0.12.0 · Preview
 
 - Manage apps and environments in the Inventory tab: add an app from a folder of the repository, remove a further app, add an environment designed like prod with its cost, change how an environment deploys, promote to an environment and remove one. OpsCrew asks for your approval in the sidebar before it removes or promotes anything.
