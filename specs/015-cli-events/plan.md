@@ -3,7 +3,9 @@
 ## Protocol facts (version 1, posted on #440 on 2026-12-19)
 
 - Flags: `--ui events --ui-client opscrew-vscode --ui-timeout 60`.
-- CLI to client: `hello` (first, `protocol: 1`), `progress`, `ask` (select, multiselect, text,
+- CLI to client (amended on #440 on 2026-12-19: a `--plan-only` result carries `plans`, one
+  `{label, hash}` per plan, each applied with its own `--approve`; the result has no `text`):
+  `hello` (first, `protocol: 1`), `progress`, `ask` (select, multiselect, text,
   confirm, password, approval), `invalid`, `result` (last).
 - Client to CLI: `{id, value}`, `{id, cancel: true}`, `{id, decline: true}` (password only).
   Closing standard input cancels.

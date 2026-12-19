@@ -216,8 +216,12 @@ function argumentsFor(action, app, environment, value) {
     // Production-changing operations. OpsCrew asks again in the terminal; the
     // sidebar never passes --confirm or --yes.
     case "apply":
-      if (typeof value !== "string" || !/^[a-f0-9]{64}$/.test(value)) throw Error("Invalid plan hash.");
-      return ["provision", ...which, "--env", environment, "--approve", value];
+    {
+      const hashes = Array.isArray(value) ? value : [value];
+      if (!hashes.length || hashes.length > 10 || !hashes.every((h) => typeof h === "string" && /^[a-f0-9]{64}$/.test(h)))
+        throw Error("Invalid plan hash.");
+      return ["provision", ...which, "--env", environment, ...hashes.flatMap((h) => ["--approve", h])];
+    }
     // After a sidebar apply: OpsCrew finds no infrastructure change, then asks for the production
     // values in the terminal and stores the deploy secrets. No --approve: it asks for each plan.
     case "finish":

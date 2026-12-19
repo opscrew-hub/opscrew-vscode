@@ -1503,11 +1503,14 @@ test("planning in OpsCrew's own flow answers its questions natively, then applie
   assert.match(state.run.report, /Parts app,db; account false/);
   assert.equal(state.run.canApplyCli, true);
   await c.handle({ type: "applyCliPlan", job: state.run.id, revision: rev() });
-  state = await until(log, (s) => s.run?.kind === "cliApply" && s.run.state === "waiting");
-  assert.equal(state.run.ask.phrase, null);
-  c.handle({ type: "answer", job: state.run.id, ask: state.run.ask.id, approve: true });
+  // Both plans the run stopped before, each approved in its own card.
+  for (const hash of ["d".repeat(64), "c".repeat(64)]) {
+    state = await until(log, (s) => s.run?.kind === "cliApply" && s.run.state === "waiting" && s.run.ask.planHash === hash);
+    assert.equal(state.run.ask.phrase, null);
+    c.handle({ type: "answer", job: state.run.id, ask: state.run.ask.id, approve: true });
+  }
   state = await until(log, (s) => s.run?.kind === "cliApply" && s.run.state === "done");
-  assert.match(state.run.report, new RegExp("Applied " + "d".repeat(64)));
+  assert.match(state.run.report, new RegExp("Applied " + "d".repeat(64) + "\\nApplied " + "c".repeat(64)));
   assert.deepEqual(log.terminals, []);
 });
 test("a question can be cancelled from the card, which stops the command before any change", async (t) => {

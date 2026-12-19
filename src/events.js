@@ -14,6 +14,7 @@ const kinds = new Set(["select", "multiselect", "text", "confirm", "password", "
 const noEvents =
   "This OpsCrew CLI can't run here yet: the sidebar needs OpsCrew 0.2.18 or later. Open it in a terminal instead, or select a newer OpsCrew build.";
 
+const planEntry = (p) => !!p && typeof p.hash === "string" && /^(sha256:)?[0-9a-f]{64}$/i.test(p.hash);
 const str = (v, max) => (typeof v === "string" ? clean(v, max) : "");
 function options(list) {
   if (!Array.isArray(list) || !list.length || list.length > 200) return;
@@ -166,8 +167,9 @@ function runCommand({ file, node, root, args, credentials = {}, onProgress, onAs
         exitCode: Number.isInteger(m.exitCode) ? m.exitCode : undefined,
         ...(typeof m.code === "string" ? { code: clean(m.code, 80) } : {}),
         ...(typeof m.hint === "string" ? { hint: str(m.hint, 1000) } : {}),
-        ...(typeof m.planHash === "string" && /^(sha256:)?[0-9a-f]{64}$/i.test(m.planHash)
-          ? { planHash: m.planHash.replace(/^sha256:/i, "").toLowerCase() }
+        // Every plan a --plan-only run stopped before, each needing its own approval.
+        ...(Array.isArray(m.plans) && m.plans.length && m.plans.length <= 10 && m.plans.every(planEntry)
+          ? { plans: m.plans.map((p) => ({ label: str(p.label, 120) || "plan", hash: p.hash.replace(/^sha256:/i, "").toLowerCase() })) }
           : {}),
       };
       const tail = [str(m.message, 2000), data.hint].filter(Boolean);

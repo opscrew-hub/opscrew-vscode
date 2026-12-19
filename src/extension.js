@@ -2081,7 +2081,7 @@ function controller(vscode, context) {
         current.report = result.text;
         current.headline = result.ok
           ? kind === "cliPlan"
-            ? result.data.planHash
+            ? result.data.plans
               ? "Plan ready. Read the report, then apply it from here."
               : "Finished. OpsCrew's report is below."
             : kind === "cliFinish"
@@ -2090,8 +2090,8 @@ function controller(vscode, context) {
           : result.data.code === "CANCELLED" || result.data.code === "APPROVAL_REFUSED"
             ? "Stopped before any change. OpsCrew's report says what happened."
             : "OpsCrew stopped. Its report below says why and what to do next.";
-        if (result.ok && kind === "cliPlan" && result.data.planHash)
-          cliPlanned = { root: current.root, app: current.app, env: current.env, hash: result.data.planHash };
+        if (result.ok && kind === "cliPlan" && result.data.plans)
+          cliPlanned = { root: current.root, app: current.app, env: current.env, plans: result.data.plans };
         finishRun(current);
       },
       (error) => {
@@ -2124,15 +2124,17 @@ function controller(vscode, context) {
         detail: [
           root,
           "App · " + app + "   /   Environment · " + env,
-          "Plan hash " + shown.hash,
-          "This changes real infrastructure and can cost money. OpsCrew applies only this plan, shows it again and asks you to approve it in a card. Deletes and replaces need the app's name typed.",
+          shown.plans.map((p) => p.label + " · " + p.hash).join("\n"),
+          "This changes real infrastructure and can cost money. OpsCrew applies only " +
+            (shown.plans.length > 1 ? "these " + shown.plans.length + " plans, shows each again and asks you to approve each" : "this plan, shows it again and asks you to approve it") +
+            " in a card. Deletes and replaces need the app's name typed.",
         ].join("\n\n"),
       },
       "Continue",
     );
     if (ok !== "Continue" || cliPlannedFor() !== shown) return;
     const { file, node } = job.cli;
-    return startCli("cliApply", file, node, project.argumentsFor("apply", app, env, shown.hash));
+    return startCli("cliApply", file, node, project.argumentsFor("apply", app, env, shown.plans.map((p) => p.hash)));
   }
   async function stopRun(msg) {
     if (!job || msg.job !== job.id) return;

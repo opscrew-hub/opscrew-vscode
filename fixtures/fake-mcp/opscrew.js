@@ -205,12 +205,15 @@ function events(argv) {
       const parts = await asked({ kind: "multiselect", message: "What to set up?", options: [{ value: "app", label: "The app" }, { value: "db", label: "Its database" }], initial: ["app"], required: true });
       if (parts.cancel) return stop("CANCELLED");
       out({ type: "progress", stream: "stdout", text: "Parts " + parts.value.join(",") + "; account " + use.value });
-      return ok({ planHash: "sha256:" + "d".repeat(64) });
+      return ok({ plans: [{ label: "infrastructure", hash: "sha256:" + "d".repeat(64) }, { label: "host plan for your server", hash: "sha256:" + "c".repeat(64) }], approve: "opscrew provision --approve sha256:" + "d".repeat(64) });
     }
     if (cmd[0] === "provision" && cmd.includes("--approve")) {
-      const yes = await asked({ kind: "approval", title: "Apply infrastructure plan", lines: ["1 to create"], planHash: cmd[cmd.indexOf("--approve") + 1] });
-      if (yes.cancel || yes.value !== true) return stop("APPROVAL_REFUSED");
-      out({ type: "progress", stream: "stdout", text: "Applied " + cmd[cmd.indexOf("--approve") + 1] });
+      const hashes = cmd.filter((a, i) => cmd[i - 1] === "--approve");
+      for (const hash of hashes) {
+        const yes = await asked({ kind: "approval", title: "Apply plan", lines: ["1 to create"], planHash: hash });
+        if (yes.cancel || yes.value !== true) return stop("APPROVAL_REFUSED");
+        out({ type: "progress", stream: "stdout", text: "Applied " + hash });
+      }
       return ok();
     }
     if (cmd[0] === "provision") {

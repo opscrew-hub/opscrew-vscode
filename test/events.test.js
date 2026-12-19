@@ -77,7 +77,8 @@ test("a refused answer is asked again with the reason, and a wrong approval refu
     },
   }).done;
   assert.deepEqual(seen, [["confirm", undefined], ["text", undefined], ["text", 'Type exactly "shop".'], ["multiselect", undefined]]);
-  assert.equal(result.data.planHash, "d".repeat(64));
+  assert.deepEqual(result.data.plans, [{ label: "infrastructure", hash: "d".repeat(64) }, { label: "host plan for your server", hash: "c".repeat(64) }]);
+  assert.equal(result.data.approve, undefined);
   assert.match(result.text, /Parts app,db; account false/);
   const refused = await events.runCommand({ ...target, args: ["rollback", "--app", ".", "--env", "prod"], onAsk: async () => ({ cancel: true }) }).done;
   assert.equal(refused.ok, false);
