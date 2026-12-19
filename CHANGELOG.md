@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.0 · Preview
+
+- **Setup check…** runs OpsCrew's preflight in the sidebar, fully or offline, with your saved credentials. **Provider plugins** lists the managed-cloud plugins.
+- **A service on its own server…** estimates the cost and delay of moving one service to its own server. Nothing is written.
+- **Restore from the copy…** rebuilds OpsCrew's local files from the recovery copy with your key file. Files changed on both sides stop it with nothing written, and you choose which side to keep in the Run card.
+
 ## 0.16.0 · Preview
 
 - Design for a server you have, your Portainer, a hosting account or a serverless service in the sidebar. **Compare options** shows OpsCrew's option in the Run card, with a server's SSH host key confirmed in a card, and **Save this design…** saves exactly that option. Nothing is created or deployed.

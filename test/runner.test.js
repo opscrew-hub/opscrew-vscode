@@ -281,3 +281,17 @@ test("design for other targets: no inputs to preview, one option id to save", ()
   assert.deepEqual(runner.toolArguments("opscrew_select_design", { optionId: "own-server" }), { optionId: "own-server" });
   for (const optionId of ["--yes", "", "a b", "x".repeat(121), 7]) assert.throws(() => runner.toolArguments("opscrew_select_design", { optionId }));
 });
+
+test("setup check, plugins, placement and restore take only their checked inputs", () => {
+  const args = runner.toolArguments;
+  assert.deepEqual(args("opscrew_init_check", { offline: true }), { offline: true });
+  assert.throws(() => args("opscrew_init_check", { offline: "yes" }));
+  assert.deepEqual(args("opscrew_plugins", {}), {});
+  assert.deepEqual(args("opscrew_placement_estimate", { service: "db", provider: "own" }), { service: "db", provider: "own" });
+  assert.throws(() => args("opscrew_placement_estimate", { service: "db", provider: "localhost" }));
+  assert.throws(() => args("opscrew_placement_estimate", { service: "db", provider: "hetzner", location: "fsn1 --yes" }));
+  const key = path.resolve("/keys/opscrew.age");
+  assert.deepEqual(args("opscrew_secrets_restore", { keyFile: key, onConflict: "keep-local" }), { keyFile: key, onConflict: "keep-local" });
+  assert.throws(() => args("opscrew_secrets_restore", { keyFile: "relative.age" }));
+  assert.throws(() => args("opscrew_secrets_restore", { keyFile: key, onConflict: "both" }));
+});

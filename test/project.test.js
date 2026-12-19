@@ -1407,3 +1407,49 @@ test("a server you have designs in the Run card: its host key in a card, then it
   assert.equal(log.states.at(-1).run.id, state.run.id);
   assert.equal(options.mock.callCount(), 0);
 });
+test("restoring from the recovery copy: the key stays outside, and a conflict is resolved from the Run card", async (t) => {
+  const { log, api, root, c } = await planned(t);
+  await fs.copyFile(fakeMcp, path.join(root, "opscrew.js"));
+  const rev = () => log.states.at(-1).revision;
+  const outside = path.join(path.dirname(root), "recovery-key.txt");
+  api.window.showOpenDialog = async () => [{ fsPath: path.join(root, "key.txt") }];
+  await c.handle({ type: "manage", value: "recoveryRestore", revision: rev() });
+  assert.match(log.errors.at(-1), /outside the repository/);
+  assert.equal(log.states.at(-1).run, undefined);
+  api.window.showOpenDialog = async () => [{ fsPath: outside }];
+  api.window.showQuickPick = async (items) => items.find((i) => i.value === "repo");
+  api.window.showInformationMessage = async (title, o, action) => action;
+  await c.handle({ type: "manage", value: "recoveryRestore", revision: rev() });
+  let state = await until(log, (s) => s.run?.state === "done");
+  assert.match(state.run.headline, /^Nothing was written/);
+  assert.equal(state.run.canResolveRestore, true);
+  // The key's path reaches the page only in OpsCrew's own report (the fake echoes its inputs).
+  const { report, ...shown } = state.run;
+  assert.ok(!JSON.stringify({ ...state, run: shown }).includes("recovery-key"));
+  // Keeping this computer's files runs the same restore with that choice, once.
+  api.window.showQuickPick = async (items) => items.find((i) => i.value === "keep-local");
+  await c.handle({ type: "manage", value: "recoveryRestore", revision: rev() });
+  state = await until(log, (s) => s.run?.state === "done" && s.run.canResolveRestore === false);
+  assert.match(state.run.report, /"onConflict":"keep-local"/);
+  assert.ok(state.run.report.includes(JSON.stringify(outside).slice(1, -1)));
+  assert.match(state.run.headline, /^Done\./);
+});
+test("the setup check, provider plugins and a placement estimate run read-only with checked inputs", async (t) => {
+  const { log, api, root, c } = await planned(t);
+  await fs.copyFile(fakeMcp, path.join(root, "opscrew.js"));
+  const rev = () => log.states.at(-1).revision;
+  api.window.showQuickPick = async (items) => items.find((i) => i.value === true);
+  await c.handle({ type: "manage", value: "preflight", revision: rev() });
+  let state = await until(log, (s) => s.run?.kind === "preflight" && s.run.state === "done");
+  assert.match(state.run.report, /^opscrew_init_check report \{"projectDir":"[^"]+","offline":true\}$/);
+  await c.handle({ type: "manage", value: "plugins", revision: rev() });
+  state = await until(log, (s) => s.run?.kind === "plugins" && s.run.state === "done");
+  assert.match(state.run.report, /^opscrew_plugins report \{"projectDir":"[^"]+"\}$/);
+  const inputs = ["db", "fsn1", ""];
+  api.window.showInputBox = async () => inputs.shift();
+  api.window.showQuickPick = async (items) => items.find((i) => i.value === "hetzner");
+  await c.handle({ type: "manage", value: "placement", revision: rev() });
+  state = await until(log, (s) => s.run?.kind === "placement" && s.run.state === "done");
+  assert.match(state.run.report, /"service":"db","provider":"hetzner","location":"fsn1"\}$/);
+  assert.match(state.run.report, /"app":"\.","environment":"prod"/);
+});

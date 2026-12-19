@@ -316,6 +316,7 @@ const sample = {
 };
 module.exports = {
   isCloudProvider: (value) => supported.has(value),
+  cloudProviders: [...supported],
   fields,
   validate,
   snapshot,

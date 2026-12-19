@@ -275,6 +275,19 @@ const toolRules = {
   opscrew_secrets_rotate: { keyOut: isLocalPath },
   opscrew_save_requirements: { answers: isAnswers },
   opscrew_design_options: {},
+  opscrew_init_check: { offline: isBool },
+  opscrew_plugins: {},
+  opscrew_placement_estimate: {
+    service: (v) => typeof v === "string" && /^[a-z0-9][a-z0-9_-]{0,62}$/i.test(v),
+    provider: (v) => v === "own" || require("./interview").isCloudProvider(v),
+    location: (v) => typeof v === "string" && /^[a-z0-9][a-z0-9-]{0,40}$/i.test(v),
+    serverType: (v) => typeof v === "string" && /^[a-z0-9][a-z0-9._-]{0,60}$/i.test(v),
+  },
+  opscrew_secrets_restore: {
+    keyFile: isLocalPath,
+    from: isLocalPath,
+    onConflict: (v) => v === "use-copy" || v === "keep-local",
+  },
   opscrew_select_design: { optionId: (v) => typeof v === "string" && /^[a-z0-9][a-z0-9._-]{0,119}$/i.test(v) },
   opscrew_values_set: {
     values: (v) =>
@@ -296,6 +309,8 @@ const toolRules = {
 };
 // Which of the selected app and environment each tool takes; the rest take both.
 const toolScopes = {
+  opscrew_init_check: [],
+  opscrew_plugins: [],
   opscrew_app_add: [],
   opscrew_app_remove: [],
   opscrew_portainer_status: [],

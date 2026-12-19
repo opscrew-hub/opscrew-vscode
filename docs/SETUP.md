@@ -185,6 +185,8 @@ When a token is missing, the sidebar asks you to save it with **Manage Credentia
 - **Credentials and their age** lists the environment's credentials and your tokens with their dates, never a value. Rotate one in a terminal: `npx opscrew rotate <name>`.
 - **Previews** lists the pull-request previews of a preview environment. **Check a domain…** shows whether a domain can be bought, with prices, at Cloudflare or every registrar set up. Buying or connecting one stays in a terminal.
 - **Recovery copy folder…** sets a folder outside the repository, such as a synced drive, that also gets the recovery copy, or stops it. **New recovery key…** writes a new key once to a file you choose outside the repository, re-encrypts the copy and proposes it in a pull request. OpsCrew asks for your approval at each step.
+- **Restore from the copy…** rebuilds OpsCrew's local files on this computer from the encrypted recovery copy, with your key file (kept outside the repository; OpsCrew reads it, the sidebar never does), from the repository's copy or another one. When a file changed on both sides, nothing is written: choose **Choose which side to keep…** in the Run card. Replacing this computer's files asks first.
+- **Setup check…** runs OpsCrew's preflight (Git, OpenTofu or Terraform, ssh, tokens, scanners), fully or offline, with the credentials you saved. **Provider plugins** lists the managed-cloud plugins. **A service on its own server…** estimates the monthly cost and delay of moving one service, such as the database, to a server you have or a new cloud server. All three are read-only.
 
 ## Troubleshooting
 

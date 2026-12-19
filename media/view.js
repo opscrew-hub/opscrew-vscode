@@ -363,6 +363,7 @@ function runCard(run) {
   if (run.canFinish) area.append(button("Finish in terminal…", post("finishTerminal"), "primary", "play"));
   if (run.pullRequest) area.append(button("Open pull request", post("openPullRequest"), "text", "pull-request"));
   if (run.reload && run.here) area.append(button("Reload inventory", "inventory", "primary", "reload"));
+  if (run.canResolveRestore) area.append(button("Choose which side to keep…", () => send("manage", { value: "recoveryRestore" }), "primary", "play"));
   if (run.canSaveDesign) area.append(button("Save this design…", () => send("manage", { value: "designSave" }), "primary", "play"));
   if (run.canSwitchDb) area.append(button("Switch to the standby…", () => send("manage", { value: "dbSwitch" }), "primary", "play"));
   if (run.canStop && !run.ask)
@@ -567,17 +568,21 @@ function manageSection() {
   area.append(
     el("p", "caption", "Shows OpsCrew's plan first. The switch starts from the plan, after you read it."),
   );
-  area.append(el("h2", "", "Credentials, previews and domains"));
+  area.append(el("h2", "", "Setup, credentials, previews and domains"));
   area.append(
     action("Credentials and their age", "credentialsList", "shield"),
     action("Previews", "previewList", "file"),
     action("Check a domain…", "domainCheck", "check"),
+    action("Setup check…", "preflight", "check"),
+    action("Provider plugins", "plugins", "file"),
+    action("A service on its own server…", "placement", "lightbulb"),
   );
   area.append(el("h2", "", "Recovery copy"));
   area.append(
     action("Recovery copy status", "secretsStatus", "shield"),
     action("Recovery copy folder…", "recoveryFolder", "folder"),
     action("New recovery key…", "recoveryKey", "reload"),
+    action("Restore from the copy…", "recoveryRestore", "reload"),
   );
   area.append(
     el(

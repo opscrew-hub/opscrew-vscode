@@ -93,6 +93,16 @@ async function call(msg) {
       },
     });
   }
+  // The recovery copy: a file changed on both sides stops the first restore with nothing written.
+  if (name === "opscrew_secrets_restore") {
+    const data = args.onConflict
+      ? { restored: [".opscrew/state.json"] }
+      : { restored: [], conflicts: [".opscrew/state.json"] };
+    return write({
+      id: msg.id,
+      result: { content: [{ type: "text", text: "Restore " + JSON.stringify({ args, data }) }], structuredContent: data },
+    });
+  }
   if (name === "opscrew_select_design") {
     require("node:fs").writeFileSync(require("node:path").join(args.projectDir, "opscrew", "plan.yaml"), "provider: own\n");
     return write({

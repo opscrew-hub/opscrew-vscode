@@ -706,6 +706,10 @@ function controller(vscode, context) {
     saveRequirements: { tool: "opscrew_save_requirements", title: "Saving requirements", change: true },
     designPreview: { tool: "opscrew_design_options", title: "Deployment option" },
     designSave: { tool: "opscrew_select_design", title: "Saving the design", change: true },
+    preflight: { tool: "opscrew_init_check", title: "Setup check" },
+    plugins: { tool: "opscrew_plugins", title: "Provider plugins" },
+    placement: { tool: "opscrew_placement_estimate", title: "A service on its own server" },
+    recoveryRestore: { tool: "opscrew_secrets_restore", title: "Restoring from the recovery copy", change: true },
   };
   // Another drive on Windows gives an absolute relative path: that is outside too.
   const outsideRoot = (p) => {
@@ -718,6 +722,13 @@ function controller(vscode, context) {
   const designOfferedFor = () =>
     designOffered && designOffered.root === root && designOffered.app === app && designOffered.env === env && !sample
       ? designOffered
+      : undefined;
+  // A restore from the recovery copy that stopped on files both sides changed: the user picks a
+  // side in the Run card, and the same restore runs again with that choice.
+  let restoreConflict;
+  const restoreConflictFor = () =>
+    restoreConflict && restoreConflict.root === root && restoreConflict.app === app && restoreConflict.env === env && !sample
+      ? restoreConflict
       : undefined;
   let dbPlanned;
   const dbPlannedFor = () =>
@@ -858,6 +869,83 @@ function controller(vscode, context) {
       );
       if (db === undefined) return;
       return db ? { db } : {};
+    }
+    if (kind === "preflight") {
+      const pick = await ui.showQuickPick(
+        [
+          { label: "Full check", description: "Also tries each saved token with its service", value: false },
+          { label: "Offline", description: "Only whether each token is set", value: true },
+        ],
+        { title: "OpsCrew · Setup check", placeHolder: "Git, OpenTofu or Terraform, ssh, tokens and scanners. Changes nothing." },
+      );
+      if (!pick) return;
+      return pick.value ? { offline: true } : {};
+    }
+    if (kind === "placement") {
+      const service = await ask("A service on its own server", "The service's name in the plan, such as db", (v) =>
+        /^[a-z0-9][a-z0-9_-]{0,62}$/i.test(v) ? undefined : "Use the service's name from the plan.",
+      );
+      if (!service) return;
+      const where = await ui.showQuickPick(
+        [
+          { label: "A server you have", value: "own" },
+          ...interview.cloudProviders.map((id) => ({ label: id, description: "A new cloud server", value: id })),
+        ],
+        { title: "OpsCrew · Where " + service + " would run", placeHolder: "An estimate only. Nothing is written." },
+      );
+      if (!where) return;
+      if (where.value === "own") return { service, provider: "own" };
+      const location = await ask("Location", "The server's location, such as fsn1. The app's own location gives the shortest hop.", (v) =>
+        /^[a-z0-9][a-z0-9-]{0,40}$/i.test(v) ? undefined : "Use a location id, such as fsn1.",
+      );
+      if (!location) return;
+      const serverType = await ask("Server type", "Leave empty for the smallest that fits.", (v) =>
+        !v || /^[a-z0-9][a-z0-9._-]{0,60}$/i.test(v) ? undefined : "Use a server type id, such as cx22.",
+      );
+      if (serverType === undefined) return;
+      return { service, provider: where.value, location, ...(serverType ? { serverType } : {}) };
+    }
+    if (kind === "recoveryRestore") {
+      const conflict = restoreConflictFor();
+      if (conflict) {
+        const side = await ui.showQuickPick(
+          [
+            { label: "Use the copy's files", description: "Replaces this computer's versions", value: "use-copy" },
+            { label: "Keep this computer's files", description: "Restores only the rest", value: "keep-local" },
+          ],
+          { title: "OpsCrew · Files changed on both sides", placeHolder: "The Run card lists them." },
+        );
+        if (!side || restoreConflictFor() !== conflict) return;
+        if (
+          side.value === "use-copy" &&
+          !(await confirmChange("Replace this computer's files with the copy's?", ["The files the Run card lists are overwritten."], "Replace them"))
+        )
+          return;
+        return { ...conflict.args, onConflict: side.value };
+      }
+      const pickFile = async (title, openLabel) =>
+        (await ui.showOpenDialog({ title: "OpsCrew · " + title, canSelectFiles: true, canSelectFolders: false, canSelectMany: false, openLabel }))?.[0]?.fsPath;
+      const keyFile = await pickFile("Your recovery key file", "Use this key");
+      if (!keyFile) return;
+      if (!outsideRoot(keyFile)) throw Error("Keep the recovery key outside the repository, then choose it there.");
+      const source = await ui.showQuickPick(
+        [
+          { label: "The repository's copy", description: "opscrew/secrets.sops.json", value: "repo" },
+          { label: "Another copy…", description: "Such as the folder copy", value: "other" },
+        ],
+        { title: "OpsCrew · Restore from" },
+      );
+      if (!source) return;
+      const from = source.value === "other" ? await pickFile("The copy to restore from", "Restore from this copy") : undefined;
+      if (source.value === "other" && !from) return;
+      const ok = await confirmChange(
+        "Restore OpsCrew's local files from the recovery copy?",
+        [
+          "OpsCrew reads the key file you chose and writes the files this computer is missing. A file changed on both sides stops the restore with nothing written, and you choose which side to keep.",
+        ],
+        "Restore",
+      );
+      return ok ? { keyFile, ...(from ? { from } : {}) } : undefined;
     }
     if (kind === "designSave") {
       const shown = designOfferedFor();
@@ -1137,7 +1225,7 @@ function controller(vscode, context) {
     return ok === action;
   }
   async function manageOptions(kind) {
-    if (kind === "designSave") return machineOptions(kind);
+    if (["designSave", "preflight", "placement"].includes(kind)) return machineOptions(kind);
     if (["domainCheck", "dbPlan"].includes(kind) || /^(runner|recovery|db)/.test(kind)) return machineOptions(kind);
     if (!manageActions[kind].change) return {};
     if (/^(addon|portainer)|^valuesSet$/.test(kind)) return addonOptions(kind);
@@ -1671,6 +1759,7 @@ function controller(vscode, context) {
         !!manageActions[job.kind].change,
       canSwitchDb: !running() && job.kind === "dbPlan" && !!dbPlannedFor(),
       canSaveDesign: !running() && job.kind === "designPreview" && !!designOfferedFor(),
+      canResolveRestore: !running() && job.kind === "recoveryRestore" && !!restoreConflictFor(),
     };
   const plannedFor = () =>
     planned && planned.root === root && planned.app === app && planned.env === env && !sample ? planned : undefined;
@@ -1683,6 +1772,9 @@ function controller(vscode, context) {
         : kind === "secure"
           ? "Finished. The report is below and in opscrew/SECURITY_REPORT.md."
           : "Finished. OpsCrew's report is below.";
+    if (kind === "recoveryRestore" && Array.isArray(d.conflicts) && d.conflicts.length)
+      return "Nothing was written: some files changed on both sides. Choose which side to keep.";
+    if (kind === "recoveryRestore") return "Done. OpsCrew's report lists what it restored.";
     if (kind === "designPreview") return "OpsCrew's option is below. Save it from here, or read why it doesn't fit.";
     if (kind === "designSave") return "Saved. Review the plan and the code changes next. Nothing was deployed.";
     if (kind === "saveRequirements")
@@ -1767,6 +1859,7 @@ function controller(vscode, context) {
     };
     if (kind === "dbPlan" || kind === "dbSwitch") dbPlanned = undefined;
     if (kind === "designPreview" || kind === "designSave") designOffered = undefined;
+    if (kind === "recoveryRestore") restoreConflict = undefined;
     job = current;
     if (kind !== "plan" && !check) planned = undefined;
     current.handle = runner.callTool({
@@ -1808,6 +1901,8 @@ function controller(vscode, context) {
         }
         // The standby switch's plan: its hash goes with the switch the user starts from the card.
         const promotion = result.data.promotionHash;
+        if (result.ok && kind === "recoveryRestore" && Array.isArray(result.data.conflicts) && result.data.conflicts.length && !current.args.onConflict)
+          restoreConflict = { root: current.root, app: current.app, env: current.env, args: current.args };
         if (result.ok && kind === "designPreview") designOffered = offeredDesign(current, result.data);
         if (result.ok && kind === "dbPlan" && typeof promotion === "string" && /^[0-9a-f]{64}$/i.test(promotion))
           dbPlanned = { root: current.root, app: current.app, env: current.env, args: current.args, hash: promotion.toLowerCase() };
