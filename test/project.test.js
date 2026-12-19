@@ -1100,3 +1100,83 @@ test("recover lists snapshots in the sidebar and keeps data changes in the termi
   assert.deepEqual(log.terminals, []);
   assert.deepEqual(log.errors, []);
 });
+test("adding an app takes a valid key and a folder inside the repository", async (t) => {
+  const { log, api, root, c } = await planned(t);
+  await fs.copyFile(fakeMcp, path.join(root, "opscrew.js"));
+  const rev = () => log.states.at(-1).revision;
+  let folder = path.dirname(root);
+  api.window.showInputBox = async (o) => {
+    assert.ok(o.validateInput("Docs"));
+    assert.ok(o.validateInput("."));
+    assert.equal(o.validateInput("docs"), undefined);
+    return "docs";
+  };
+  api.window.showOpenDialog = async () => [{ fsPath: folder }];
+  const confirmed = [];
+  api.window.showInformationMessage = async (title, o, action) => {
+    confirmed.push(o.detail);
+    return action;
+  };
+  await c.handle({ type: "manage", value: "appAdd", revision: rev() });
+  assert.match(log.errors.at(-1), /inside the repository/);
+  assert.equal(log.states.at(-1).run, undefined);
+  folder = path.join(root, "sites", "docs");
+  await c.handle({ type: "manage", value: "appAdd", revision: rev() });
+  const state = await until(log, (s) => s.run?.state === "done");
+  assert.match(confirmed.at(-1), /Folder · sites\/docs/);
+  // No app or environment is sent to a tool that takes neither.
+  assert.equal(state.run.report, 'opscrew_app_add report {"projectDir":' + JSON.stringify(root) + ',"key":"docs","dir":"sites/docs"}');
+  assert.equal(state.run.reload, true);
+  assert.match(state.run.headline, /Reload the inventory/);
+  // The first app and prod can't be removed; unknown actions do nothing.
+  await c.handle({ type: "dismissRun", job: state.run.id });
+  await c.handle({ type: "manage", value: "appRemove", revision: rev() });
+  assert.match(log.errors.at(-1), /first app/);
+  await c.handle({ type: "manage", value: "envRemove", revision: rev() });
+  assert.match(log.errors.at(-1), /prod can't be removed/);
+  await c.handle({ type: "manage", value: "__proto__", revision: rev() });
+  await c.handle({ type: "manage", value: "destroy", revision: rev() });
+  assert.equal(log.states.at(-1).run, undefined);
+});
+test("removing and promoting an environment wait for OpsCrew's approval card", async (t) => {
+  const { log, api, root, c } = await planned(t);
+  await fs.copyFile(fakeMcp, path.join(root, "opscrew.js"));
+  await write(root, "opscrew/environments/staging/plan.yaml", planText);
+  await c.handle({ type: "refresh" });
+  await c.handle({ type: "env", value: "staging", revision: log.states.at(-1).revision });
+  assert.equal(log.states.at(-1).env, "staging");
+  const rev = () => log.states.at(-1).revision;
+  api.window.showInformationMessage = async (title, o, action) => action;
+  await c.handle({ type: "manage", value: "promote", revision: rev() });
+  let state = await until(log, (s) => s.run?.state === "waiting");
+  assert.equal(state.run.ask.phrase, null);
+  // A change is stopped only by declining it.
+  assert.equal(state.run.canStop, true);
+  c.handle({ type: "answer", job: state.run.id, ask: state.run.ask.id, approve: true });
+  state = await until(log, (s) => s.run?.state === "done");
+  assert.match(state.run.report, /"to":"staging"/);
+  assert.doesNotMatch(state.run.report, /"environment"/);
+  await c.handle({ type: "dismissRun", job: state.run.id });
+  await c.handle({ type: "manage", value: "envRemove", revision: rev() });
+  state = await until(log, (s) => s.run?.state === "waiting");
+  assert.equal(state.run.ask.phrase, "harbor");
+  await c.handle({ type: "stopRun", job: state.run.id });
+  state = await until(log, (s) => s.run?.state === "done");
+  assert.match(state.run.report, /"name":"staging"/);
+  assert.match(state.run.report, /"answer":\{"action":"decline"\}/);
+});
+test("changing how an environment deploys sends one checked setting", async (t) => {
+  const { log, api, root, c } = await planned(t);
+  await fs.copyFile(fakeMcp, path.join(root, "opscrew.js"));
+  const script = [(items) => items.find((i) => i.id === "runner"), (items) => items.find((i) => i.value === "github")];
+  api.window.showQuickPick = async (items) => script.shift()(items);
+  await c.handle({ type: "manage", value: "envSet", revision: log.states.at(-1).revision });
+  let state = await until(log, (s) => s.run?.state === "done");
+  assert.match(state.run.report, /^opscrew_env_set report \{"projectDir":.*,"app":".","name":"prod","runner":"github"\}$/);
+  await c.handle({ type: "dismissRun", job: state.run.id });
+  // Status views are read-only and stop at once.
+  await c.handle({ type: "manage", value: "portainerStatus", revision: log.states.at(-1).revision });
+  state = await until(log, (s) => s.run?.state === "done");
+  assert.equal(state.run.report, 'opscrew_portainer_status report {"projectDir":' + JSON.stringify(root) + "}");
+  assert.equal(state.run.reload, false);
+});

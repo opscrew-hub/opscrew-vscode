@@ -115,6 +115,13 @@ function parseAsk(params) {
 // What the sidebar may send each tool, as core's input schemas define it. A value that fails its
 // check or a name not listed refuses the whole call: nothing is sent for the user by default.
 const isBool = (v) => typeof v === "boolean";
+// An app key or environment name as OpsCrew accepts them: lower-case letters, digits and -.
+const isName = (v) => typeof v === "string" && /^[a-z0-9][a-z0-9-]{0,39}$/.test(v);
+// A folder inside the repository, relative, with / separators and no . or .. segment.
+const isFolder = (v) =>
+  typeof v === "string" &&
+  /^[A-Za-z0-9_][A-Za-z0-9._-]*(\/[A-Za-z0-9_][A-Za-z0-9._-]*){0,15}$/.test(v) &&
+  v.length <= 200;
 const choiceRules = {
   engine: (v) => ["auto", "tofu", "terraform"].includes(v),
   passwordLogins: (v) => v === "off" || v === "keep",
@@ -157,6 +164,33 @@ const toolRules = {
     tail: (v) => Number.isInteger(v) && v >= 1 && v <= 500,
     failed: isBool,
   },
+  opscrew_secrets_status: {},
+  opscrew_values_list: {},
+  opscrew_addon_status: {},
+  opscrew_portainer_status: {},
+  opscrew_app_add: { key: isName, dir: isFolder },
+  opscrew_app_remove: { key: isName },
+  opscrew_env_add: { name: isName },
+  opscrew_env_remove: { name: isName },
+  opscrew_env_set: {
+    name: isName,
+    from: (v) => v === "main" || isName(v),
+    branch: (v) => typeof v === "string" && /^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]{1,100}$/.test(v),
+    runner: (v) => ["github", "server", "local", "host"].includes(v),
+    runnerHost: (v) => typeof v === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/.test(v),
+    build: (v) => v === "github" || v === "runner",
+  },
+  opscrew_promote: { to: isName },
+};
+// Which of the selected app and environment each tool takes; the rest take both.
+const toolScopes = {
+  opscrew_app_add: [],
+  opscrew_app_remove: [],
+  opscrew_portainer_status: [],
+  opscrew_env_add: ["app"],
+  opscrew_env_remove: ["app"],
+  opscrew_env_set: ["app"],
+  opscrew_promote: ["app"],
 };
 function toolArguments(tool, input = {}) {
   const rules = Object.hasOwn(toolRules, tool) ? toolRules[tool] : undefined;
@@ -184,6 +218,11 @@ function callTool({ file, node, root, app, env, tool, args = {}, credentials = {
     throw Error("Select a trusted OpsCrew dist/opscrew.js and a local repository.");
   scope(app, env);
   const sent = toolArguments(tool, args);
+  const takes = toolScopes[tool] ?? ["app", "environment"];
+  const where = {
+    ...(takes.includes("app") ? { app } : {}),
+    ...(takes.includes("environment") ? { environment: env } : {}),
+  };
   const extra = {};
   for (const [name, value] of Object.entries(credentials))
     if (validCredential(name) && typeof value === "string" && value) extra[name] = value;
@@ -298,7 +337,7 @@ function callTool({ file, node, root, app, env, tool, args = {}, credentials = {
     write({ method: "notifications/initialized" });
     const result = await request("tools/call", {
       name: tool,
-      arguments: { projectDir: root, app, environment: env, ...sent },
+      arguments: { projectDir: root, ...where, ...sent },
       _meta: { progressToken: token },
     });
     const text = Array.isArray(result.content)

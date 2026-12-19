@@ -158,6 +158,39 @@ test("each tool gets only its own, checked arguments", () => {
   assert.throws(() => args("opscrew_destroy", {}));
 });
 
+test("app and environment changes take only valid names and folders", () => {
+  const args = runner.toolArguments;
+  assert.deepEqual(args("opscrew_app_add", { key: "docs", dir: "sites/docs" }), { key: "docs", dir: "sites/docs" });
+  for (const dir of ["../x", "/etc", "sites/../x", "a\\b", "./a", "a//b", ""])
+    assert.throws(() => args("opscrew_app_add", { key: "docs", dir }), dir);
+  for (const key of [".", "Docs", "-x", "a_b", "x".repeat(41)])
+    assert.throws(() => args("opscrew_app_remove", { key }), key);
+  assert.deepEqual(args("opscrew_env_set", { name: "staging", from: "main", branch: "release/1.2", runner: "host", runnerHost: "box-1", build: "runner" }), {
+    name: "staging",
+    from: "main",
+    branch: "release/1.2",
+    runner: "host",
+    runnerHost: "box-1",
+    build: "runner",
+  });
+  for (const bad of [{ branch: "--force" }, { branch: "a..b" }, { runner: "ssh" }, { build: "local" }, { from: "Main" }])
+    assert.throws(() => args("opscrew_env_set", { name: "staging", ...bad }), JSON.stringify(bad));
+  assert.deepEqual(args("opscrew_promote", { to: "prod" }), { to: "prod" });
+  assert.throws(() => args("opscrew_promote", { to: "prod", overrideCheck: true }));
+});
+
+test("each tool gets only the app and environment it takes", async () => {
+  const seen = async (tool, args) =>
+    (await runner.callTool({ ...target, app: "web", env: "staging", tool, args }).done).data.seen.args;
+  assert.deepEqual(await seen("opscrew_app_add", { key: "docs", dir: "docs" }), {
+    projectDir: os.tmpdir(),
+    key: "docs",
+    dir: "docs",
+  });
+  assert.deepEqual(await seen("opscrew_env_add", { name: "dev" }), { projectDir: os.tmpdir(), app: "web", name: "dev" });
+  assert.deepEqual(await seen("opscrew_secrets_status", {}), { projectDir: os.tmpdir(), app: "web", environment: "staging" });
+});
+
 test("a check runs its tool with its arguments and returns the report", async () => {
   const steps = [];
   const result = await runner.callTool({

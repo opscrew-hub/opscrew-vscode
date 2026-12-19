@@ -357,6 +357,7 @@ function runCard(run) {
   if (run.canApply) area.append(button("Apply this plan", () => send("applyRun", { value: "planned" }), "primary", "play"));
   if (run.canFinish) area.append(button("Finish in terminal…", post("finishTerminal"), "primary", "play"));
   if (run.pullRequest) area.append(button("Open pull request", post("openPullRequest"), "text", "pull-request"));
+  if (run.reload && run.here) area.append(button("Reload inventory", "inventory", "primary", "reload"));
   if (run.canStop && !run.ask)
     area.append(live(button("Stop", () => vscode.postMessage({ type: "stopRun", job: run.id }), "text", "close")));
   if (!["running", "waiting"].includes(run.state))
@@ -516,6 +517,40 @@ function inventory() {
       button(data.loaded ? "Reload inventory" : "Load inventory", "inventory", "primary", "reload"),
     );
   }
+  mount.append(area);
+  if (!data.sample) manageSection();
+}
+// Changes go through OpsCrew: removals and promotion wait for your approval in the Run card.
+function manageSection() {
+  if (data.run && ["running", "waiting"].includes(data.run.state)) return;
+  const area = el("section", "manage");
+  const action = (label, value, icon) => button(label, () => send("manage", { value }), "text", icon);
+  area.append(row(el("h2", "", "Apps and environments"), el("small", "", data.app + " / " + data.env)));
+  area.append(action("Add an app…", "appAdd", "plus"));
+  if (data.app !== ".") area.append(action("Remove app " + data.app + "…", "appRemove", "close"));
+  area.append(
+    action("Add an environment…", "envAdd", "plus"),
+    action("How " + data.env + " deploys…", "envSet", "settings"),
+  );
+  if (data.env !== "prod")
+    area.append(
+      action("Promote to " + data.env + "…", "promote", "arrow"),
+      action("Remove " + data.env + "…", "envRemove", "close"),
+    );
+  area.append(el("h2", "", "Status"));
+  area.append(
+    action("App values", "valuesList", "file"),
+    action("Recovery copy", "secretsStatus", "shield"),
+    action("Add-ons", "addonStatus", "cube"),
+    action("Portainer", "portainerStatus", "host"),
+  );
+  area.append(
+    el(
+      "p",
+      "caption",
+      "OpsCrew asks for your approval in the sidebar before it removes or promotes anything. Status views are read-only and show no secrets.",
+    ),
+  );
   mount.append(area);
 }
 function files() {

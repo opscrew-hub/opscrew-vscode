@@ -33,7 +33,8 @@ async function call(msg) {
       },
     });
   }
-  if (name !== "opscrew_apply") {
+  const dialog = ["opscrew_apply", "opscrew_app_remove", "opscrew_env_remove", "opscrew_promote"];
+  if (!dialog.includes(name)) {
     // The read-only checks: one progress line, then a report naming the tool and its arguments.
     progress(1, "Reading " + name.replace("opscrew_", ""));
     if (args.service === "slow") return;
@@ -46,7 +47,8 @@ async function call(msg) {
     });
   }
   progress(1, "Checking the saved plan");
-  const phrase = args.environment === "staging" || /^f/.test(args.planHash ?? "") ? "harbor" : undefined;
+  const phrase =
+    args.environment === "staging" || args.name === "staging" || /^f/.test(args.planHash ?? "") ? "harbor" : undefined;
   const answer = await ask({
     mode: "form",
     message: "OpsCrew asks for your approval: Apply infrastructure plan\n\n1 to create",

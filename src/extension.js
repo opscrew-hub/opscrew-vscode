@@ -674,6 +674,212 @@ function controller(vscode, context) {
     if (!args || !still(snap)) return;
     await startRun(kind, undefined, args);
   }
+  // The project's apps and environments, and read-only views, through OpsCrew's own tools. The
+  // removals and promotion are OpsCrew dialog tools: OpsCrew asks for approval in a card.
+  const manageActions = {
+    secretsStatus: { tool: "opscrew_secrets_status", title: "Recovery copy" },
+    valuesList: { tool: "opscrew_values_list", title: "App values" },
+    addonStatus: { tool: "opscrew_addon_status", title: "Add-ons" },
+    portainerStatus: { tool: "opscrew_portainer_status", title: "Portainer" },
+    appAdd: { tool: "opscrew_app_add", title: "Adding an app", change: true },
+    appRemove: { tool: "opscrew_app_remove", title: "Removing an app", change: true },
+    envAdd: { tool: "opscrew_env_add", title: "Adding an environment", change: true },
+    envSet: { tool: "opscrew_env_set", title: "Changing how the environment deploys", change: true },
+    envRemove: { tool: "opscrew_env_remove", title: "Removing an environment", change: true },
+    promote: { tool: "opscrew_promote", title: "Promoting", change: true },
+  };
+  const readOnly = (kind) =>
+    Object.hasOwn(liveChecks, kind) || (Object.hasOwn(manageActions, kind) && !manageActions[kind].change);
+  const nameRule = /^[a-z0-9][a-z0-9-]{0,39}$/;
+  const environmentsOf = () => model?.apps?.find((a) => a.id === app)?.environments?.map((e) => e.name) || [];
+  async function confirmChange(title, detail, action) {
+    const ok = await ui.showInformationMessage(
+      title,
+      { modal: true, detail: [root, ...detail].join("\n\n") },
+      action,
+    );
+    return ok === action;
+  }
+  async function manageOptions(kind) {
+    if (!manageActions[kind].change) return {};
+    if (kind === "appAdd") {
+      const taken = (model?.apps || []).map((a) => a.id);
+      const key = (
+        await ui.showInputBox({
+          title: "OpsCrew · Add an app",
+          prompt: "A short key for the app: lower-case letters, digits and -",
+          placeHolder: "docs",
+          ignoreFocusOut: true,
+          validateInput: (v) =>
+            !nameRule.test(v.trim())
+              ? "Use lower-case letters, digits and -, such as docs."
+              : taken.includes(v.trim())
+                ? "That app exists already."
+                : undefined,
+        })
+      )?.trim();
+      if (!key || !nameRule.test(key)) return;
+      const picked = await ui.showOpenDialog({
+        title: "OpsCrew · The app's folder in this repository",
+        canSelectFolders: true,
+        canSelectFiles: false,
+        canSelectMany: false,
+        defaultUri: vscode.Uri.file(root),
+        openLabel: "Use this folder",
+      });
+      const folder = picked?.[0]?.fsPath;
+      if (!folder) return;
+      const rel = path.relative(root, folder);
+      const dir = rel.split(path.sep).join("/");
+      if (!rel || path.isAbsolute(rel) || rel.startsWith("..")) {
+        throw Error("Choose a folder inside the repository, not the repository itself.");
+      }
+      runner.toolArguments("opscrew_app_add", { key, dir });
+      const ok = await confirmChange(
+        "Add the app " + key + "?",
+        [
+          "Folder · " + dir,
+          "OpsCrew checks the folder and that the app's names are free, and writes opscrew/apps/" +
+            key +
+            "/app.yaml. Nothing is deployed. Then answer its interview and design it with the app selected.",
+        ],
+        "Add app",
+      );
+      return ok ? { key, dir } : undefined;
+    }
+    if (kind === "appRemove") {
+      if (app === ".") throw Error("The first app can't be removed. Select a further app.");
+      const ok = await confirmChange(
+        "Remove the app " + app + "?",
+        [
+          "OpsCrew removes the app's OpsCrew files and local data. Its folder and code stay.",
+          "OpsCrew refuses while the app is deployed: remove its deployment first with opscrew destroy --app " +
+            app +
+            " in a terminal. You type the app's key in the sidebar to approve.",
+        ],
+        "Continue",
+      );
+      return ok ? { key: app } : undefined;
+    }
+    if (kind === "envAdd") {
+      const taken = environmentsOf();
+      const name = (
+        await ui.showInputBox({
+          title: "OpsCrew · Add an environment · " + app,
+          prompt: "Its name: lower-case letters, digits and -",
+          placeHolder: "staging",
+          ignoreFocusOut: true,
+          validateInput: (v) =>
+            !nameRule.test(v.trim())
+              ? "Use lower-case letters, digits and -, such as staging."
+              : taken.includes(v.trim())
+                ? "That environment exists already."
+                : undefined,
+        })
+      )?.trim();
+      if (!name || !nameRule.test(name)) return;
+      const ok = await confirmChange(
+        "Add the environment " + name + "?",
+        [
+          "App · " + app,
+          "OpsCrew designs it like prod with OpsCrew's recommended option and shows its cost. It writes the environment's files and deploys nothing. Plan and apply it afterwards with the environment selected.",
+        ],
+        "Add environment",
+      );
+      return ok ? { name } : undefined;
+    }
+    if (kind === "envSet") {
+      const field = await ui.showQuickPick(
+        [
+          { id: "from", label: "Deploy from", detail: "main, or the environment it is promoted from" },
+          { id: "branch", label: "Branch", detail: "The branch it follows when it deploys from main" },
+          { id: "runner", label: "Runner", detail: "Where its deploy runs" },
+          { id: "build", label: "Image build", detail: "Where its image builds" },
+        ],
+        { title: "OpsCrew · " + app + " / " + env + " · How it deploys" },
+      );
+      if (!field) return;
+      let value;
+      if (field.id === "from")
+        value = (
+          await ui.showQuickPick(
+            ["main", ...environmentsOf().filter((e) => e !== env)].map((label) => ({ label })),
+            { title: "OpsCrew · Deploy " + env + " from" },
+          )
+        )?.label;
+      else if (field.id === "branch")
+        value = (
+          await ui.showInputBox({
+            title: "OpsCrew · Branch for " + env,
+            placeHolder: "main",
+            ignoreFocusOut: true,
+            validateInput: (v) =>
+              /^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]{1,100}$/.test(v.trim()) ? undefined : "Use a branch name.",
+          })
+        )?.trim();
+      else if (field.id === "runner") {
+        const runners = (model?.runners || []).map((r) => r.name);
+        const pick = await ui.showQuickPick(
+          [
+            { label: "GitHub Actions", value: "github" },
+            { label: "The app's server", value: "server" },
+            { label: "This computer", value: "local" },
+            ...runners.map((name) => ({ label: "Runner machine " + name, value: "host", host: name })),
+          ],
+          { title: "OpsCrew · Runner for " + env },
+        );
+        if (pick) value = pick.host ? { runner: "host", runnerHost: pick.host } : pick.value;
+      } else
+        value = (
+          await ui.showQuickPick(
+            [
+              { label: "GitHub Actions", value: "github" },
+              { label: "The runner", value: "runner" },
+            ],
+            { title: "OpsCrew · Image build for " + env },
+          )
+        )?.value;
+      if (!value) return;
+      const args = { name: env, ...(typeof value === "object" ? value : { [field.id]: value }) };
+      runner.toolArguments("opscrew_env_set", args);
+      return args;
+    }
+    if (kind === "envRemove") {
+      if (env === "prod") throw Error("prod can't be removed. Select another environment.");
+      const ok = await confirmChange(
+        "Remove the environment " + env + "?",
+        [
+          "App · " + app,
+          "OpsCrew removes the environment's files and local data. It refuses while the environment is deployed (opscrew destroy --env " +
+            env +
+            " in a terminal first) or another environment is promoted from it. You type its name in the sidebar to approve.",
+        ],
+        "Continue",
+      );
+      return ok ? { name: env } : undefined;
+    }
+    if (kind === "promote") {
+      const ok = await confirmChange(
+        "Promote to " + env + "?",
+        [
+          "App · " + app,
+          "OpsCrew deploys the image or build of the environment " +
+            env +
+            " is promoted from. It checks the source first and shows what it deploys, with its hash, in the sidebar for your approval. To go back afterwards, roll back in a terminal.",
+        ],
+        "Continue",
+      );
+      return ok ? { to: env } : undefined;
+    }
+  }
+  async function manage(kind) {
+    if (!root || sample || !model || !permitted() || !Object.hasOwn(manageActions, kind)) return;
+    if (!targetAvailable()) throw Error("Finish or close the active OpsCrew task for this project first.");
+    const snap = selections();
+    const args = await manageOptions(kind);
+    if (!args || !still(snap)) return;
+    await startRun(kind, undefined, args);
+  }
   // Plan choices: the user's answers to what OpsCrew asks while planning, for this project, app and
   // environment, in memory only. Sent to the plan and to the apply of that plan, never guessed.
   const choiceStore = new Map();
@@ -1015,8 +1221,10 @@ function controller(vscode, context) {
       canApply: !running() && job.kind === "plan" && !!plannedFor(),
       canFinish: !running() && !!job.finish && job.root === root && job.app === app && job.env === env,
       pullRequest: !running() && !!job.pullRequest,
-      canStop: job.state === "waiting" || (job.state === "running" && job.kind !== "apply"),
-      check: Object.hasOwn(liveChecks, job.kind),
+      // A change stops only by declining its approval; a plan or a read-only run stops any time.
+      canStop: job.state === "waiting" || (job.state === "running" && (job.kind === "plan" || readOnly(job.kind))),
+      check: Object.hasOwn(liveChecks, job.kind) || Object.hasOwn(manageActions, job.kind),
+      reload: !running() && job.state === "done" && !!manageActions[job.kind]?.change && Object.hasOwn(manageActions, job.kind),
     };
   const plannedFor = () =>
     planned && planned.root === root && planned.app === app && planned.env === env && !sample ? planned : undefined;
@@ -1029,6 +1237,10 @@ function controller(vscode, context) {
         : kind === "secure"
           ? "Finished. The report is below and in opscrew/SECURITY_REPORT.md."
           : "Finished. OpsCrew's report is below.";
+    if (Object.hasOwn(manageActions, kind))
+      return manageActions[kind].change
+        ? "Done. Reload the inventory to see the change."
+        : "Finished. OpsCrew's report is below.";
     if (kind === "plan")
       return d.upToDate === true
         ? "Nothing to apply: the infrastructure already matches the plan."
@@ -1039,8 +1251,10 @@ function controller(vscode, context) {
       : "Applied.";
   }
   async function startRun(kind, shown, extra) {
-    if (!root || sample || !model || !permitted() || !files.some((f) => f.id === "design")) return;
-    const check = Object.hasOwn(liveChecks, kind) ? liveChecks[kind] : undefined;
+    const managed = Object.hasOwn(manageActions, kind);
+    // Apps, environments and their status need no deployment design; the rest do.
+    if (!root || sample || !model || !permitted() || (!managed && !files.some((f) => f.id === "design"))) return;
+    const check = Object.hasOwn(liveChecks, kind) ? liveChecks[kind] : managed ? manageActions[kind] : undefined;
     if (!check && kind !== "plan" && kind !== "apply") return;
     if (!targetAvailable()) throw Error("Finish or close the active OpsCrew task for this project first.");
     const snap = selections();
@@ -1177,10 +1391,10 @@ function controller(vscode, context) {
   async function stopRun(msg) {
     if (!job || msg.job !== job.id) return;
     if (job.state === "waiting") return answer({ job: job.id, ask: job.ask.id, approve: false });
-    if (job.state !== "running" || job.kind === "apply") return;
+    if (job.state !== "running" || !(job.kind === "plan" || readOnly(job.kind))) return;
     const current = job;
     // A check changes nothing in the deployment: it stops at once.
-    if (Object.hasOwn(liveChecks, current.kind)) {
+    if (readOnly(current.kind)) {
       current.stopped = true;
       return current.handle.stop();
     }
@@ -1779,6 +1993,7 @@ function controller(vscode, context) {
         "applyRun",
         "credentials",
         "planChoices",
+        "manage",
         "terminalRoute",
         "finishTerminal",
         "openPullRequest",
@@ -1966,6 +2181,9 @@ function controller(vscode, context) {
           break;
         case "planChoices":
           await planChoices();
+          break;
+        case "manage":
+          await manage(msg.value);
           break;
         case "terminalRoute":
           await terminalRoute();
