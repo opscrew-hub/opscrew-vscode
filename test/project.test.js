@@ -1250,3 +1250,67 @@ test("Portainer off never deletes its data, and an app value is set as given", a
   assert.match(state.run.report, /"values":\{"APP_THEME":"dark"\},"redeploy":true/);
   assert.match(state.run.report, /"answer":\{"action":"decline"\}/);
 });
+test("a runner machine is set up with the key file's path only and approved in cards", async (t) => {
+  const { log, api, root, c } = await planned(t);
+  await fs.copyFile(fakeMcp, path.join(root, "opscrew.js"));
+  const rev = () => log.states.at(-1).revision;
+  const key = path.join(path.dirname(root), "id_ed25519");
+  const inputs = ["build-box", "build.example.com", "deploy", "22", "203.0.113.7"];
+  api.window.showInputBox = async () => inputs.shift();
+  const picks = [
+    (items) => items.find((i) => i.value === "file"),
+    (items) => items.filter((i) => i.value === "firewall"),
+  ];
+  api.window.showQuickPick = async (items) => picks.shift()(items);
+  api.window.showOpenDialog = async () => [{ fsPath: key }];
+  api.window.showInformationMessage = async (title, o, action) => action;
+  await c.handle({ type: "manage", value: "runnerAdd", revision: rev() });
+  let state = await until(log, (s) => s.run?.state === "waiting");
+  c.handle({ type: "answer", job: state.run.id, ask: state.run.ask.id, approve: true });
+  state = await until(log, (s) => s.run?.state === "done");
+  assert.match(
+    state.run.report,
+    new RegExp('"args":\\{"projectDir":[^}]*,"name":"build-box","user":"deploy","host":"build.example.com","keyFile":' + JSON.stringify(JSON.stringify(key)).slice(1, -1).replace(/\\/g, "\\\\") + ',"harden":\\["firewall"\\],"sshFrom":\\["203.0.113.7"\\]\\}'),
+  );
+  assert.doesNotMatch(state.run.report, /"environment"/);
+});
+test("the standby switch shows OpsCrew's plan first, then switches with that hash", async (t) => {
+  const { log, api, root, c } = await planned(t);
+  await fs.copyFile(fakeMcp, path.join(root, "opscrew.js"));
+  const rev = () => log.states.at(-1).revision;
+  api.window.showInputBox = async () => "";
+  await c.handle({ type: "manage", value: "dbPlan", revision: rev() });
+  let state = await until(log, (s) => s.run?.state === "done");
+  assert.match(state.run.report, /^Standby plan \{"projectDir"/);
+  assert.equal(state.run.canSwitchDb, true);
+  api.window.showWarningMessage = async (title, o, action) => {
+    assert.match(o.detail, /c{64}/);
+    return action;
+  };
+  await c.handle({ type: "manage", value: "dbSwitch", revision: rev() });
+  state = await until(log, (s) => s.run?.state === "waiting");
+  assert.equal(state.run.ask.phrase, "harbor");
+  c.handle({ type: "answer", job: state.run.id, ask: state.run.ask.id, approve: true, typed: "harbor" });
+  state = await until(log, (s) => s.run?.state === "done");
+  assert.match(state.run.report, /"planHash":"c{64}"/);
+  // The plan is used once.
+  await c.handle({ type: "manage", value: "dbSwitch", revision: rev() });
+  assert.equal(log.states.at(-1).run.id, state.run.id);
+});
+test("the recovery copy's folder and key stay outside the repository", async (t) => {
+  const { log, api, root, c } = await planned(t);
+  await fs.copyFile(fakeMcp, path.join(root, "opscrew.js"));
+  const rev = () => log.states.at(-1).revision;
+  api.window.showQuickPick = async (items) => items.find((i) => i.value === "pick");
+  api.window.showOpenDialog = async () => [{ fsPath: path.join(root, "backup") }];
+  await c.handle({ type: "manage", value: "recoveryFolder", revision: rev() });
+  assert.match(log.errors.at(-1), /outside the repository/);
+  api.window.showSaveDialog = async () => ({ fsPath: path.join(root, "key.txt") });
+  await c.handle({ type: "manage", value: "recoveryKey", revision: rev() });
+  assert.match(log.errors.at(-1), /outside the repository/);
+  assert.equal(log.states.at(-1).run, undefined);
+  api.window.showQuickPick = async (items) => items.find((i) => i.value === "stop");
+  await c.handle({ type: "manage", value: "recoveryFolder", revision: rev() });
+  const state = await until(log, (s) => s.run?.state === "done");
+  assert.match(state.run.report, /"folder":null/);
+});

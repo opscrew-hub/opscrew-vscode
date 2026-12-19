@@ -205,6 +205,22 @@ test("add-ons, Portainer and plain values take only checked settings", () => {
   assert.ok(runner.validCredential("OPSCREW_GRAFANA_CLOUD_TOKEN") && runner.validCredential("OPSCREW_BESZEL_TOKEN"));
 });
 
+test("runner machines, the standby switch and the recovery copy take checked values", () => {
+  const args = runner.toolArguments;
+  const key = path.join(os.tmpdir(), "id_ed25519");
+  const machine = { name: "build-box", user: "root", host: "build.example.com", port: 2222, keyFile: key, harden: ["ssh", "firewall"], sshFrom: ["203.0.113.7", "2001:db8::/32"] };
+  assert.deepEqual(args("opscrew_runner_host_add", machine), machine);
+  for (const bad of [{ host: "-oProxyCommand=x" }, { user: "Root" }, { port: 0 }, { keyFile: "id_ed25519" }, { harden: ["ssh", "ssh"] }, { sshFrom: ["anywhere"] }, { password: "x" }])
+    assert.throws(() => args("opscrew_runner_host_add", { ...machine, ...bad }), JSON.stringify(bad));
+  assert.deepEqual(args("opscrew_db_promote", { db: "main", planHash: h("c") }), { db: "main", planHash: h("c") });
+  assert.throws(() => args("opscrew_db_promote", { planHash: "x" }));
+  assert.deepEqual(args("opscrew_secrets_folder", { folder: null }), { folder: null });
+  assert.throws(() => args("opscrew_secrets_folder", { folder: "relative" }));
+  assert.throws(() => args("opscrew_secrets_rotate", { keyOut: "key.txt" }));
+  assert.deepEqual(args("opscrew_domain_check", { query: "shopapp.com", compare: true }), { query: "shopapp.com", compare: true });
+  assert.throws(() => args("opscrew_domain_check", { query: "shop app" }));
+});
+
 test("each tool gets only the app and environment it takes", async () => {
   const seen = async (tool, args) =>
     (await runner.callTool({ ...target, app: "web", env: "staging", tool, args }).done).data.seen.args;

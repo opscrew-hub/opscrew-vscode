@@ -136,6 +136,13 @@ const isEmail = (v) => typeof v === "string" && v.length <= 254 && /^[^\s@]{1,64
 const isEmails = (v) => Array.isArray(v) && v.length >= 1 && v.length <= 20 && v.every(isEmail);
 const isUrl = (v) => typeof v === "string" && /^https:\/\/[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?(\/[^\s]{0,300})?$/.test(v);
 const isAccount = (v) => typeof v === "string" && /^[A-Za-z0-9._@-]{1,100}$/.test(v);
+const isLocalPath = (v) =>
+  typeof v === "string" && v.length <= 1024 && path.isAbsolute(v) && !/[\x00-\x1f\x7f]/.test(v);
+const isParts = (v) =>
+  Array.isArray(v) && v.length >= 1 && v.length <= 2 && new Set(v).size === v.length && v.every((p) => p === "ssh" || p === "firewall");
+// Addresses or ranges that may reach SSH, such as 203.0.113.7 or 2001:db8::/32.
+const isAddresses = (v) =>
+  Array.isArray(v) && v.length >= 1 && v.length <= 20 && v.every((a) => typeof a === "string" && /^[0-9A-Fa-f.:]{2,45}(\/[0-9]{1,3})?$/.test(a));
 const choiceRules = {
   engine: (v) => ["auto", "tofu", "terraform"].includes(v),
   passwordLogins: (v) => v === "off" || v === "keep",
@@ -216,6 +223,27 @@ const toolRules = {
   // Deleting Portainer's data is terminal-only: deleteData is never sent.
   opscrew_portainer_enable: { subdomain: isHost, allowEmails: isEmails, skipOtherAppsCheck: isBool },
   opscrew_portainer_disable: {},
+  opscrew_runner_host_add: {
+    name: isName,
+    user: (v) => typeof v === "string" && /^[a-z_][a-z0-9_-]{0,31}$/.test(v),
+    host: (v) => typeof v === "string" && /^[A-Za-z0-9][A-Za-z0-9.:-]{0,252}$/.test(v),
+    port: (v) => Number.isInteger(v) && v >= 1 && v <= 65535,
+    // A key file's path only: OpsCrew reads the key, the sidebar never does.
+    keyFile: isLocalPath,
+    harden: isParts,
+    sshFrom: isAddresses,
+  },
+  opscrew_runner_host_set: { name: isName, harden: isParts, noHarden: isParts, sshFrom: isAddresses },
+  opscrew_runner_host_remove: { name: isName },
+  opscrew_credentials: {},
+  opscrew_preview_list: {},
+  opscrew_domain_check: {
+    query: (v) => typeof v === "string" && /^[a-z0-9][a-z0-9.-]{0,252}$/i.test(v),
+    compare: isBool,
+  },
+  opscrew_db_promote: { db: (v) => typeof v === "string" && /^[A-Za-z0-9_-]{1,63}$/.test(v), planHash: hash },
+  opscrew_secrets_folder: { folder: (v) => v === null || isLocalPath(v) },
+  opscrew_secrets_rotate: { keyOut: isLocalPath },
   opscrew_values_set: {
     values: (v) =>
       !!v &&
@@ -245,6 +273,10 @@ const toolScopes = {
   opscrew_promote: ["app"],
   opscrew_portainer_enable: [],
   opscrew_portainer_disable: [],
+  opscrew_runner_host_add: [],
+  opscrew_runner_host_set: [],
+  opscrew_runner_host_remove: [],
+  opscrew_domain_check: [],
 };
 function toolArguments(tool, input = {}) {
   const rules = Object.hasOwn(toolRules, tool) ? toolRules[tool] : undefined;

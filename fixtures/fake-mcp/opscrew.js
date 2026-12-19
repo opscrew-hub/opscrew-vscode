@@ -43,7 +43,23 @@ async function call(msg) {
     "opscrew_portainer_enable",
     "opscrew_portainer_disable",
     "opscrew_values_set",
+    "opscrew_runner_host_add",
+    "opscrew_runner_host_set",
+    "opscrew_runner_host_remove",
+    "opscrew_secrets_rotate",
   ];
+  // The standby switch: without a hash only its plan, with one the typed confirmation.
+  if (name === "opscrew_db_promote" && args.planHash === undefined) {
+    progress(1, "Reading the standby");
+    return write({
+      id: msg.id,
+      result: {
+        content: [{ type: "text", text: "Standby plan " + JSON.stringify(args) }],
+        structuredContent: { promotionHash: "C".repeat(64), confirm: "db-1", seen },
+      },
+    });
+  }
+  if (name === "opscrew_db_promote") dialog.push(name);
   if (!dialog.includes(name)) {
     // The read-only checks: one progress line, then a report naming the tool and its arguments.
     progress(1, "Reading " + name.replace("opscrew_", ""));
@@ -58,7 +74,7 @@ async function call(msg) {
   }
   progress(1, "Checking the saved plan");
   const phrase =
-    args.environment === "staging" || args.name === "staging" || /^f/.test(args.planHash ?? "") ? "harbor" : undefined;
+    args.environment === "staging" || args.name === "staging" || /^[fc]/.test(args.planHash ?? "") ? "harbor" : undefined;
   const answer = await ask({
     mode: "form",
     message: "OpsCrew asks for your approval: Apply infrastructure plan\n\n1 to create",

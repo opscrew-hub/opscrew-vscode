@@ -692,7 +692,212 @@ function controller(vscode, context) {
     portainerEnable: { tool: "opscrew_portainer_enable", title: "Turning Portainer on", change: true },
     portainerDisable: { tool: "opscrew_portainer_disable", title: "Turning Portainer off", change: true },
     valuesSet: { tool: "opscrew_values_set", title: "Setting an app value", change: true },
+    credentialsList: { tool: "opscrew_credentials", title: "Credentials and their age" },
+    previewList: { tool: "opscrew_preview_list", title: "Previews" },
+    domainCheck: { tool: "opscrew_domain_check", title: "Domain availability" },
+    // Without a hash OpsCrew only shows the switch's plan; the switch itself is a second run.
+    dbPlan: { tool: "opscrew_db_promote", title: "Database standby: the plan" },
+    dbSwitch: { tool: "opscrew_db_promote", title: "Switching to the database standby", change: true },
+    runnerAdd: { tool: "opscrew_runner_host_add", title: "Setting up a runner machine", change: true },
+    runnerSet: { tool: "opscrew_runner_host_set", title: "Changing a runner machine's hardening", change: true },
+    runnerRemove: { tool: "opscrew_runner_host_remove", title: "Removing a runner machine", change: true },
+    recoveryFolder: { tool: "opscrew_secrets_folder", title: "Recovery copy folder", change: true },
+    recoveryKey: { tool: "opscrew_secrets_rotate", title: "New recovery key", change: true },
   };
+  // Another drive on Windows gives an absolute relative path: that is outside too.
+  const outsideRoot = (p) => {
+    const rel = path.relative(root, p);
+    return path.isAbsolute(rel) || rel === ".." || rel.startsWith(".." + path.sep);
+  };
+  let dbPlanned;
+  const dbPlannedFor = () =>
+    dbPlanned && dbPlanned.root === root && dbPlanned.app === app && dbPlanned.env === env && !sample ? dbPlanned : undefined;
+  const addressList = (v) => v.split(/[\s,;]+/).filter(Boolean);
+  const addressCheck = (v) =>
+    !v || addressList(v).every((a) => /^[0-9A-Fa-f.:]{2,45}(\/[0-9]{1,3})?$/.test(a))
+      ? undefined
+      : "Give addresses or ranges such as 203.0.113.7 or 2001:db8::/32, separated by commas.";
+  async function hardening(title, current) {
+    const parts = await ui.showQuickPick(
+      [
+        { label: "Harden SSH", description: "Keys only, no root password login", value: "ssh", picked: !!current?.includes("ssh") },
+        { label: "Firewall", description: "Only SSH and what the runner needs", value: "firewall", picked: !!current?.includes("firewall") },
+      ],
+      { title: "OpsCrew · " + title, canPickMany: true, placeHolder: "Pick none to leave the machine as it is" },
+    );
+    if (!parts) return;
+    const out = parts.map((p) => p.value);
+    let sshFrom;
+    if (out.includes("firewall")) {
+      const v = await ask(title + " · SSH from", "Addresses that may reach SSH, separated by commas. Leave empty for any.", addressCheck);
+      if (v === undefined) return;
+      if (v) sshFrom = addressList(v);
+    }
+    return { parts: out, sshFrom };
+  }
+  async function machineOptions(kind) {
+    const runners = (model?.runners || []).map((r) => r.name);
+    if (kind === "runnerAdd") {
+      const name = await ask("Runner machine · name", "A short name: lower-case letters, digits and -", (v) =>
+        !nameRule.test(v) ? "Use lower-case letters, digits and -, such as build-box." : runners.includes(v) ? "That name is taken." : undefined,
+      );
+      if (!name) return;
+      const host = await ask("Runner machine · address", "Its address or host name. It stays on this computer.", (v) =>
+        /^[A-Za-z0-9][A-Za-z0-9.:-]{0,252}$/.test(v) ? undefined : "Use an address or host name.",
+      );
+      if (!host) return;
+      const user = await ask("Runner machine · SSH user", "root, or a user with passwordless sudo", (v) =>
+        /^[a-z_][a-z0-9_-]{0,31}$/.test(v) ? undefined : "Use the SSH user's name.",
+        { value: "root" },
+      );
+      if (!user) return;
+      const port = await ask("Runner machine · SSH port", "Leave 22 unless SSH listens elsewhere", (v) =>
+        /^[0-9]{1,5}$/.test(v) && +v >= 1 && +v <= 65535 ? undefined : "Use a port from 1 to 65535.",
+        { value: "22" },
+      );
+      if (!port) return;
+      const login = await ui.showQuickPick(
+        [
+          { label: "The SSH agent", description: "Default", value: "agent" },
+          { label: "A key file…", description: "OpsCrew reads it; the sidebar never does", value: "file" },
+        ],
+        { title: "OpsCrew · How OpsCrew logs in" },
+      );
+      if (!login) return;
+      let keyFile;
+      if (login.value === "file") {
+        keyFile = (await ui.showOpenDialog({ title: "OpsCrew · SSH private key", canSelectFiles: true, canSelectMany: false, openLabel: "Use this key" }))?.[0]?.fsPath;
+        if (!keyFile) return;
+      }
+      const harden = await hardening("Runner machine · hardening");
+      if (!harden) return;
+      const args = {
+        name,
+        user,
+        host,
+        ...(+port === 22 ? {} : { port: +port }),
+        ...(keyFile ? { keyFile } : {}),
+        ...(harden.parts.length ? { harden: harden.parts } : {}),
+        ...(harden.sshFrom ? { sshFrom: harden.sshFrom } : {}),
+      };
+      runner.toolArguments("opscrew_runner_host_add", args);
+      const ok = await confirmChange(
+        "Set up " + name + " as a runner machine?",
+        [
+          user + " on your machine, port " + port + (keyFile ? ", with the chosen key file" : ", with the SSH agent"),
+          "OpsCrew connects over SSH and asks you to confirm the machine's host key in the sidebar. It shows its setup plan with a hash and applies it only after you approve it. Then choose it under How <env> deploys.",
+        ],
+        "Continue",
+      );
+      return ok ? args : undefined;
+    }
+    if (kind === "runnerSet" || kind === "runnerRemove") {
+      if (!runners.length) throw Error("No runner machine is registered. Load the inventory first.");
+      const name = (await ui.showQuickPick(runners.map((label) => ({ label })), { title: "OpsCrew · Runner machine" }))?.label;
+      if (!name) return;
+      if (kind === "runnerRemove") {
+        const ok = await confirmChange(
+          "Remove the runner machine " + name + "?",
+          [
+            "OpsCrew undoes its setup on the machine and forgets its login. It refuses while a deploy job runs there. Type its name in the sidebar to approve.",
+          ],
+          "Continue",
+        );
+        return ok ? { name } : undefined;
+      }
+      const change = await ui.showQuickPick(
+        [
+          { label: "Turn SSH hardening on", value: ["harden", "ssh"] },
+          { label: "Turn the firewall on", value: ["harden", "firewall"] },
+          { label: "Turn SSH hardening off", value: ["noHarden", "ssh"] },
+          { label: "Turn the firewall off", value: ["noHarden", "firewall"] },
+        ],
+        { title: "OpsCrew · " + name + " · hardening", canPickMany: true },
+      );
+      if (!change?.length) return;
+      const args = { name };
+      for (const { value: [field, part] } of change) args[field] = [...(args[field] || []), part];
+      if (args.harden && args.noHarden?.some((p) => args.harden.includes(p)))
+        throw Error("Choose on or off for each part, not both.");
+      if (args.harden?.includes("firewall")) {
+        const v = await ask(name + " · SSH from", "Addresses that may reach SSH, separated by commas. Leave empty for any.", addressCheck);
+        if (v === undefined) return;
+        if (v) args.sshFrom = addressList(v);
+      }
+      runner.toolArguments("opscrew_runner_host_set", args);
+      return args;
+    }
+    if (kind === "domainCheck") {
+      const query = await ask("Domain availability", "A name or domain, such as shopapp or shopapp.com", (v) =>
+        /^[a-z0-9][a-z0-9.-]{0,252}$/i.test(v) ? undefined : "Use a name or a domain.",
+      );
+      if (!query) return;
+      const where = await ui.showQuickPick(
+        [
+          { label: "Cloudflare", description: "Default", value: false },
+          { label: "Every registrar set up", description: "Compare prices", value: true },
+        ],
+        { title: "OpsCrew · Where to check " + query, placeHolder: "Checks only. Buying a domain stays in a terminal." },
+      );
+      if (!where) return;
+      return { query: query.toLowerCase(), ...(where.value ? { compare: true } : {}) };
+    }
+    if (kind === "dbPlan") {
+      const db = await ask("Database standby", "The database's name, only when several have a standby. Leave empty otherwise.", (v) =>
+        !v || /^[A-Za-z0-9_-]{1,63}$/.test(v) ? undefined : "Use the database's name.",
+      );
+      if (db === undefined) return;
+      return db ? { db } : {};
+    }
+    if (kind === "dbSwitch") {
+      const shown = dbPlannedFor();
+      if (!shown) return;
+      const ok = await ui.showWarningMessage(
+        "Switch the app to the database standby?",
+        {
+          modal: true,
+          detail: [
+            root,
+            "App · " + app + "   /   Environment · " + env,
+            "Plan hash " + shown.hash,
+            "OpsCrew promotes the standby and points the app at it. The old primary stops for good. You type the server name OpsCrew asks for in the sidebar.",
+          ].join("\n\n"),
+        },
+        "Continue",
+      );
+      if (ok !== "Continue" || dbPlannedFor() !== shown) return;
+      return { ...shown.args, planHash: shown.hash };
+    }
+    if (kind === "recoveryFolder") {
+      const pick = await ui.showQuickPick(
+        [
+          { label: "Choose a folder…", description: "Outside the repository, such as a synced drive", value: "pick" },
+          { label: "Stop copying to a folder", value: "stop" },
+        ],
+        { title: "OpsCrew · Recovery copy folder", placeHolder: "This computer's setting" },
+      );
+      if (!pick) return;
+      if (pick.value === "stop") return { folder: null };
+      const folder = (await ui.showOpenDialog({ title: "OpsCrew · Recovery copy folder", canSelectFolders: true, canSelectFiles: false, canSelectMany: false, openLabel: "Use this folder" }))?.[0]?.fsPath;
+      if (!folder) return;
+      if (!outsideRoot(folder)) throw Error("Choose a folder outside the repository.");
+      return { folder };
+    }
+    if (kind === "recoveryKey") {
+      const target = await ui.showSaveDialog({ title: "OpsCrew · Where to save the new recovery key", saveLabel: "Save the key here" });
+      const keyOut = target?.fsPath;
+      if (!keyOut) return;
+      if (!outsideRoot(keyOut)) throw Error("Save the key outside the repository.");
+      const ok = await confirmChange(
+        "Make a new recovery key?",
+        [
+          "OpsCrew writes the new key once to the file you chose, re-encrypts the recovery copy and proposes it in a pull request, asking for your approval in the sidebar at each step. Keep the key file safe: it opens the copy.",
+        ],
+        "Continue",
+      );
+      return ok ? { keyOut } : undefined;
+    }
+  }
   const addonNames = {
     beszel: ["Beszel", "Server figures and alerts"],
     "grafana-cloud": ["Grafana Cloud", "Metrics and logs sent to your Grafana Cloud stack"],
@@ -907,6 +1112,7 @@ function controller(vscode, context) {
     return ok === action;
   }
   async function manageOptions(kind) {
+    if (["domainCheck", "dbPlan"].includes(kind) || /^(runner|recovery|db)/.test(kind)) return machineOptions(kind);
     if (!manageActions[kind].change) return {};
     if (/^(addon|portainer)|^valuesSet$/.test(kind)) return addonOptions(kind);
     if (kind === "appAdd") {
@@ -1432,6 +1638,7 @@ function controller(vscode, context) {
       canStop: job.state === "waiting" || (job.state === "running" && (job.kind === "plan" || readOnly(job.kind))),
       check: Object.hasOwn(liveChecks, job.kind) || Object.hasOwn(manageActions, job.kind),
       reload: !running() && job.state === "done" && !!manageActions[job.kind]?.change && Object.hasOwn(manageActions, job.kind),
+      canSwitchDb: !running() && job.kind === "dbPlan" && !!dbPlannedFor(),
     };
   const plannedFor = () =>
     planned && planned.root === root && planned.app === app && planned.env === env && !sample ? planned : undefined;
@@ -1518,7 +1725,9 @@ function controller(vscode, context) {
       state: "running",
       steps: [],
       choices: kind === "plan" ? args : undefined,
+      args,
     };
+    if (kind === "dbPlan" || kind === "dbSwitch") dbPlanned = undefined;
     job = current;
     if (kind !== "plan" && !check) planned = undefined;
     current.handle = runner.callTool({
@@ -1558,6 +1767,10 @@ function controller(vscode, context) {
           const args = runner.applyArguments(result.data);
           if (args) planned = { root: current.root, app: current.app, env: current.env, args: { ...current.choices, ...args } };
         }
+        // The standby switch's plan: its hash goes with the switch the user starts from the card.
+        const promotion = result.data.promotionHash;
+        if (result.ok && kind === "dbPlan" && typeof promotion === "string" && /^[0-9a-f]{64}$/i.test(promotion))
+          dbPlanned = { root: current.root, app: current.app, env: current.env, args: current.args, hash: promotion.toLowerCase() };
         if (result.ok && kind === "apply") {
           current.finish = result.data.secretsStored === false && typeof result.data.nextStep === "string";
           const url = result.data.prUrl;
