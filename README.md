@@ -37,7 +37,7 @@ Inventory runs the selected OpsCrew MCP server over local stdio and requests onl
 
 ## Roadmap
 
-The [CLI-to-GUI roadmap](specs/roadmap.md) is covered from the [requirements interview](specs/001-gui-interview/spec.md) through [design comparison](specs/002-design-comparison/spec.md), [local checks](specs/003-local-checks/spec.md), [planned file review](specs/004-planned-files/spec.md), [infrastructure review and apply](specs/005-infra-review/spec.md), [deployment progress and recovery](specs/006-deploy-progress/spec.md) and [approvals in the sidebar](specs/007-sidebar-approvals/spec.md). Existing servers, Portainer, hosting accounts and apps with additional component questions still answer the interview and design in the terminal.
+The [CLI-to-GUI roadmap](specs/roadmap.md) is covered from the [requirements interview](specs/001-gui-interview/spec.md) through [design comparison](specs/002-design-comparison/spec.md), [local checks](specs/003-local-checks/spec.md), [planned file review](specs/004-planned-files/spec.md), [infrastructure review and apply](specs/005-infra-review/spec.md), [deployment progress and recovery](specs/006-deploy-progress/spec.md), [approvals in the sidebar](specs/007-sidebar-approvals/spec.md) and [live checks and plan choices](specs/008-sidebar-checks/spec.md). Existing servers, Portainer, hosting accounts and apps with additional component questions still answer the interview and design in the terminal.
 
 See the [marketplace release plan](docs/PUBLISHING.md) for release channels and verification.
 

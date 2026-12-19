@@ -101,17 +101,37 @@ The card then shows the newest saved plan for the selected app and environment: 
 
 Applying changes real infrastructure and can cost money. When the deploy secrets still need your production values, the card says so: **Finish in terminal…** runs `opscrew provision`, which finds no infrastructure change, then asks for the values and stores them in GitHub.
 
-**Use a terminal…** plans or applies in a terminal instead, with the credentials in your terminal's environment. Use it when OpsCrew says a choice must be made in the terminal, for example on a hosting account.
+### Plan choices
+
+When OpsCrew's report asks you to choose something, set it with **Plan choices…** and plan again:
+
+- **IaC engine:** automatic, OpenTofu or Terraform.
+- **Password logins:** on a server you have, turn them off or keep them.
+- **Portainer image:** whether the app's image is public.
+- **Resend tokens:** after you rotated the repository or registry token your Portainer uses.
+- **GitHub Pages verification:** the value OpsCrew asked for.
+- **Skip the other-apps check:** approves nothing; OpsCrew still asks before each change.
+
+The card lists the choices set. They apply to the selected app and environment, are sent with the next plan and again with its apply, as OpsCrew requires, and last until VS Code closes. Changing a choice drops a sidebar plan made with the old ones; plan again. Nothing is chosen for you.
+
+**Use a terminal…** plans or applies in a terminal instead, with the credentials in your terminal's environment. Use it when OpsCrew says a step must run in the terminal, for example on a hosting account.
 
 ## Follow the deployment
 
 The **Deployment** card in the **Workflow** tab shows OpsCrew's local record for the selected app and environment: the last result of **Prepare app**, **Provision**, **DNS**, **Secure** and **Verify**, when it was recorded and OpsCrew's summary. It is history from this computer, not a live check. A run that stopped, for example after a disconnect, keeps its last recorded result until OpsCrew runs that step again.
 
-For a fresh observation, choose **Check status** (`opscrew status`), **Verify deployment** (`opscrew verify`) or **Show logs** (`opscrew logs`, secrets masked). Each opens a terminal after you review the command. They may contact your servers or provider with the credentials in that terminal and change nothing in the deployment. Verify records its result locally.
+For a fresh observation, use the live checks. Each runs in the sidebar with your saved credentials, shows OpsCrew's progress and its report in the Run card, and changes nothing in the deployment. **Stop** ends a check at once.
+
+- **Check status** shows each component and where a move stands.
+- **Verify deployment** checks DNS, HTTPS, health, headers and the last deploy from outside, and writes `opscrew/RUNBOOK.md`.
+- **Show logs…** reads the latest lines with secrets masked. Choose a time range, the lines a new version printed before it failed its checks, or another service such as a worker, cron or edge.
+- **Check for drift** compares the deployment with the plan: cloud and Cloudflare resources, unapplied changes, generated files and the server or Portainer setup. To undo drift, plan and apply again.
+- **Security check…** re-runs the scan and policies, checks the server's hardening and probes its ports from outside, and writes `opscrew/SECURITY_REPORT.md`. **Deep check** adds Lynis, ssh-audit and testssl.sh and takes longer.
+- **Advice** lists what OpsCrew suggests changing (size, backups, updates, expiring tokens) with figures. Applying a proposal stays in the terminal: `npx opscrew advise --apply <id>`.
 
 When a phase failed, start with the logs. After provisioning, **Recover…** offers:
 
-- **List snapshots** (`opscrew snapshot list`) shows each snapshot's ID. Read-only.
+- **List snapshots** shows each snapshot's ID in the Run card. Read-only.
 - **Test a restore** (`opscrew restore --drill`) restores the latest snapshot into a throwaway copy with no internet, checks the app and removes the copy. Type `<app>-drill` in the terminal to confirm.
 - **Roll back the release** (`opscrew rollback`) returns to the previous version. OpsCrew shows the version and how it treats the database before you confirm.
 - **Restore data from a snapshot…** (`opscrew restore <id>`) asks for the snapshot ID. Everything written since the snapshot is lost. OpsCrew copies the current data first and asks you to type the app's name.

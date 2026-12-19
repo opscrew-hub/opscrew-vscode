@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.0 · Preview
+
+- Live checks run in the sidebar: **Check status**, **Verify deployment**, **Show logs…**, **Check for drift**, **Security check…** and **Advice**. The Run card shows OpsCrew's progress and its report; none changes the deployment, and **Stop** ends one at once.
+- Show logs offers a time range, the failed version's lines or another service. The security check offers a quick, offline or deep check.
+- **Recover… → List snapshots** shows the snapshots in the sidebar. Rolling back, restoring and the restore test stay in reviewed terminals until OpsCrew's CLI can show them in the sidebar.
+- **Plan choices…** sets the answers OpsCrew asks for while planning: the IaC engine, password logins, a public Portainer image, tokens to resend, the GitHub Pages verification value and skipping the other-apps check. They go with the plan and again with its apply. Nothing is chosen for you.
+
 ## 0.10.0 · Preview
 
 - Plan and apply in the sidebar. OpsCrew's progress appears step by step in a Run card, and each approval it asks for appears there as a card with Approve and Decline. A plan that deletes or replaces something needs the name OpsCrew asks for typed before Approve is enabled. OpsCrew checks every answer again.
