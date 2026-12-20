@@ -177,7 +177,9 @@ function events(argv) {
     for (const p of pending.values()) p.resolve({ cancel: true });
     pending.clear();
   });
-  const stop = (code) => { out({ type: "result", ok: false, exitCode: 3, code, message: "Cancelled. Nothing was changed.", hint: "Run opscrew " + cmd.join(" ") + " again." }); process.exit(0); };
+  // As the real CLI: a refused approval is APPROVAL_REFUSED; a cancelled question ends the
+  // command's own way, with no code.
+  const stop = (code) => { out(code === "APPROVAL_REFUSED" ? { type: "result", ok: false, exitCode: 1, code, message: "Not approved. Nothing was changed.", hint: "Run opscrew " + cmd.join(" ") + " again." } : { type: "result", ok: false, exitCode: 1 }); process.exit(0); };
   const ok = (extra = {}) => { out({ type: "result", ok: true, exitCode: 0, ...extra }); process.exit(0); };
   out({ type: "hello", protocol: 1, version: "0.2.18", client: argv[argv.indexOf("--ui-client") + 1] });
   out({ type: "progress", stream: "stdout", text: "Running opscrew \x1b[1m" + cmd.join(" ") + "\x1b[0m" });
@@ -218,7 +220,7 @@ function events(argv) {
     }
     if (cmd[0] === "provision") {
       const secret = await asked({ kind: "password", message: "DATABASE_URL for production" });
-      if (secret.decline) { out({ type: "result", ok: false, exitCode: 3, code: "PASSWORD_DECLINED", message: "Stopped before any change.", hint: "Run opscrew " + cmd.join(" ") + " in a terminal." }); process.exit(0); }
+      if (secret.decline) { out({ type: "result", ok: false, exitCode: 1, code: "INTERACTIVE_REQUIRED", message: "opscrew-vscode declined the password question, so OpsCrew stopped there.", hint: "Run opscrew " + cmd.join(" ") + " in a terminal." }); process.exit(0); }
       if (secret.cancel) return stop("CANCELLED");
       out({ type: "progress", stream: "stdout", text: "Stored a value of " + secret.value.length + " characters." });
       return ok();

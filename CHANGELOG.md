@@ -4,7 +4,7 @@
 
 - With OpsCrew 0.2.18 or later, the steps that opened a terminal can run in the sidebar: the restore test, rolling back, restoring data, finishing the deployment, and planning or applying with OpsCrew's own questions (a hosting account's included). OpsCrew's questions open as VS Code pickers and inputs, its approvals are cards, and **Cancel** stops a command before any change. **Open terminal** stays available.
 - The production values are masked inputs, sent only to OpsCrew and never stored or shown.
-- With an older OpsCrew the Run card says so and opens the same command in a terminal.
+- With an older OpsCrew, or for a step OpsCrew runs only in a terminal (such as a declined password), the Run card says so and opens the same command in a terminal.
 
 ## 0.17.0 · Preview
 

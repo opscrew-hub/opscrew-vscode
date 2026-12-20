@@ -93,7 +93,7 @@ test("a password goes only into its answer line, and declining stops before any 
   assert.match(result.text, new RegExp("Stored a value of " + value.length + " characters"));
   assert.ok(!JSON.stringify(result).includes(value));
   const declined = await events.runCommand({ ...target, args: ["provision", "--app", ".", "--env", "prod"], onAsk: async () => ({ decline: true }) }).done;
-  assert.equal(declined.data.code, "PASSWORD_DECLINED");
+  assert.equal(declined.data.code, "INTERACTIVE_REQUIRED");
   assert.match(declined.data.hint, /in a terminal/);
 });
 

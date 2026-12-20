@@ -1771,7 +1771,7 @@ function controller(vscode, context) {
         ...(job.ask.planHash ? { planHash: job.ask.planHash } : {}),
       },
       cli: !!job.cli,
-      canTerminal: !running() && !!job.cli && job.noEvents === true,
+      canTerminal: !running() && !!job.cli && (job.noEvents === true || job.needsTerminal === true),
       canApplyCli: !running() && job.kind === "cliPlan" && !!cliPlannedFor(),
       headline: job.headline,
       report: job.report,
@@ -1987,7 +1987,10 @@ function controller(vscode, context) {
   // An answer to OpsCrew's own command. The value of a password goes only to OpsCrew's process.
   function answerCli(ask, msg) {
     let reply;
-    if (msg.cancel === true) reply = { cancel: true };
+    if (msg.cancel === true) {
+      reply = { cancel: true };
+      job.cancelled = true;
+    }
     else if (msg.decline === true && ask.kind === "password") reply = { decline: true };
     else if (ask.kind === "approval" && typeof msg.approve === "boolean") {
       if (!msg.approve || !permitted()) reply = ask.phrase === null ? { value: false } : { cancel: true };
@@ -2079,7 +2082,13 @@ function controller(vscode, context) {
       (result) => {
         current.state = result.ok ? "done" : "failed";
         current.report = result.text;
-        current.headline = result.ok
+        // A step OpsCrew runs only in a terminal (a declined password, a secret shown once).
+        current.needsTerminal = !result.ok && result.data.code === "INTERACTIVE_REQUIRED";
+        current.headline = current.cancelled
+          ? "Stopped at your cancel. OpsCrew's report says what it did before that."
+          : current.needsTerminal
+            ? "OpsCrew needs this step in a terminal. Open it there to go on."
+            : result.ok
           ? kind === "cliPlan"
             ? result.data.plans
               ? "Plan ready. Read the report, then apply it from here."
@@ -2087,8 +2096,8 @@ function controller(vscode, context) {
             : kind === "cliFinish"
               ? "Finished. The deploy secrets are stored; OpsCrew's report is below."
               : "Done. OpsCrew's report is below."
-          : result.data.code === "CANCELLED" || result.data.code === "APPROVAL_REFUSED"
-            ? "Stopped before any change. OpsCrew's report says what happened."
+          : result.data.code === "APPROVAL_REFUSED"
+            ? "Not approved, so OpsCrew made no change. Its report says what happened."
             : "OpsCrew stopped. Its report below says why and what to do next.";
         if (result.ok && kind === "cliPlan" && result.data.plans)
           cliPlanned = { root: current.root, app: current.app, env: current.env, plans: result.data.plans };
@@ -2107,7 +2116,7 @@ function controller(vscode, context) {
   // After a CLI without event mode: the same command in a terminal, where OpsCrew asks.
   async function cliTerminal(msg) {
     const done = job;
-    if (!done?.cli || msg.job !== done.id || !done.noEvents || running()) return;
+    if (!done?.cli || msg.job !== done.id || !(done.noEvents || done.needsTerminal) || running()) return;
     if (done.root !== root || done.app !== app || done.env !== env || sample) return;
     if (!targetAvailable()) throw Error("Finish or close the active OpsCrew task for this project first.");
     openTerminal(cliActions[done.kind].terminal, done.cli.file, done.cli.node, done.cli.args);

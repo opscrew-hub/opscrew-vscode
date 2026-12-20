@@ -1525,7 +1525,8 @@ test("a question can be cancelled from the card, which stops the command before 
   assert.equal(state.run.canStop, true);
   c.handle({ type: "answer", job: state.run.id, ask: state.run.ask.id, cancel: true });
   state = await until(log, (s) => s.run?.state === "failed");
-  assert.match(state.run.headline, /^Stopped before any change/);
+  assert.match(state.run.headline, /^Stopped at your cancel/);
+  assert.equal(state.run.canTerminal, false);
 });
 test("the production values are masked inputs that never reach the page", async (t) => {
   const setup = await planned(t);
@@ -1563,4 +1564,28 @@ test("with a CLI older than 0.2.18 the Run card says so and opens the same comma
   assert.equal(state.run.canTerminal, true);
   await c.handle({ type: "cliTerminal", job: state.run.id, revision: rev() });
   assert.deepEqual(log.terminals[0].shellArgs.slice(1), ["restore", "--drill", "--app", ".", "--env", "prod"]);
+});
+test("declining a password stops before any change and offers the same command in a terminal", async (t) => {
+  const setup = await planned(t);
+  const { api, c, log, root } = setup;
+  await fs.copyFile(fakeMcp, path.join(root, "opscrew.js"));
+  await saveCredential(setup, "HCLOUD_TOKEN", "x");
+  await c.handle({ type: "planRun", revision: log.states.at(-1).revision });
+  let state = await until(log, (s) => s.run?.state === "done");
+  await c.handle({ type: "applyRun", value: "planned", revision: log.states.at(-1).revision });
+  state = await until(log, (s) => s.run?.state === "waiting");
+  c.handle({ type: "answer", job: state.run.id, ask: state.run.ask.id, approve: true });
+  state = await until(log, (s) => s.run?.state === "done");
+  api.window.showWarningMessage = async () => "Run in the sidebar";
+  api.window.showInputBox = async () => undefined;
+  await c.handle({ type: "finishTerminal", job: state.run.id, revision: log.states.at(-1).revision });
+  state = await until(log, (s) => s.run?.kind === "cliFinish" && s.run.state === "waiting");
+  assert.equal(state.run.ask.kind, "password");
+  assert.equal(state.run.ask.canDecline, true);
+  c.handle({ type: "answer", job: state.run.id, ask: state.run.ask.id, decline: true });
+  state = await until(log, (s) => s.run?.kind === "cliFinish" && s.run.state === "failed");
+  assert.match(state.run.headline, /needs this step in a terminal/);
+  assert.equal(state.run.canTerminal, true);
+  await c.handle({ type: "cliTerminal", job: state.run.id, revision: log.states.at(-1).revision });
+  assert.deepEqual(log.terminals.at(-1).shellArgs.slice(1), ["provision", "--app", ".", "--env", "prod"]);
 });
