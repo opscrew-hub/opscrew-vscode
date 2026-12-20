@@ -90,7 +90,8 @@ function runCommand({ file, node, root, args, credentials = {}, onProgress, onAs
   const extra = {};
   for (const [name, value] of Object.entries(credentials))
     if (validCredential(name) && typeof value === "string" && value) extra[name] = value;
-  const proc = launch(node, [file, ...args, "--ui", "events", "--ui-client", client, "--ui-timeout", "60"], {
+  // The event flags go first, as OpsCrew's own tests run them.
+  const proc = launch(node, [file, "--ui", "events", "--ui-client", client, "--ui-timeout", "60", ...args], {
     env: {
       ...childEnv(process.env),
       ...(process.env.SSH_AUTH_SOCK ? { SSH_AUTH_SOCK: process.env.SSH_AUTH_SOCK } : {}),

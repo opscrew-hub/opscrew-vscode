@@ -149,7 +149,10 @@ async function call(msg) {
 // provision. It reports whether a password arrived (its length), never the value.
 function events(argv) {
   const out = (m) => process.stdout.write(JSON.stringify(m) + "\n");
-  const cmd = argv.slice(0, argv.indexOf("--ui"));
+  // The command without the event flags, which come first.
+  const flags = new Set(["--ui", "--ui-client", "--ui-timeout"]);
+  if (argv[0] !== "--ui") throw Error("event flags must come first");
+  const cmd = argv.filter((a, i) => !flags.has(a) && !flags.has(argv[i - 1]));
   let id = 0;
   const pending = new Map();
   const asked = (m) =>
