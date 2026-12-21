@@ -168,6 +168,8 @@ test("Advanced settings wait for the customize step, and each target skips what 
   assert.ok(ids({ provider: "hetzner", customizeAdvanced: true }).includes("encryptData"));
   // Encryption only on one server; the server's own address, user and key are always asked.
   assert.ok(!ids({ provider: "portainer", customizeAdvanced: true }).includes("encryptData"));
+  for (const provider of ["own", "proxmox", "netcup", "ovhcloudvps"])
+    assert.ok(ids({ provider, customizeAdvanced: true }).includes("encryptData"), provider);
   assert.ok(ids({ provider: "own" }).includes("server.host"));
   assert.ok(!ids({ provider: "own" }).includes("server.home"));
   // A target you already pay for has no budget or region; a serverless one has no region.

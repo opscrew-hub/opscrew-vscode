@@ -35,8 +35,9 @@ const essentialServer = new Set(["server.host", "server.user", "server.key"]);
 // without a server of its own choice has no region.
 const unpriced = ["own", "proxmox", "portainer", "hosting", "localhost"];
 const skipFor = { budgetMonthly: unpriced, region: [...unpriced, "cloudflare-workers", "github-pages"], domain: ["localhost"], dnsProvider: ["localhost"] };
-// Encryption at rest applies to an app on one server: a cloud server or one you have.
-const oneServer = () => [...supported, "own"];
+// Encryption at rest applies to an app on one server: every server provider in OpsCrew's registry
+// (CLOUD_PROVIDER_IDS, including those set up by host plans) or one you have, as onOneServer.
+const oneServer = () => [...supported, "netcup", "proxmox", "ovhcloudvps", "own"];
 const customize = {
   id: "customizeAdvanced",
   kind: "confirm",
