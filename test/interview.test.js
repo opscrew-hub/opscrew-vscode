@@ -15,6 +15,7 @@ const answers = () => ({
   domain: "",
   signImages: false,
   deployTags: "off",
+  customizeAdvanced: true,
 });
 function everyTarget() {
   const raw = fixture();
@@ -67,8 +68,9 @@ test("Follow-ups apply only to their target, and a hosting account adds its own"
   const cloud = ids({ provider: "hetzner" });
   assert.ok(cloud.includes("keepExternalServices.postgres") && cloud.includes("workerCommands.mailer"));
   assert.ok(!cloud.some((id) => /^(server|portainer|hosting)\./.test(id)));
-  assert.ok(ids({ provider: "own", "server.home": false }).includes("server.reachable"));
-  assert.ok(!ids({ provider: "own", "server.home": true }).includes("server.reachable"));
+  const advanced = { customizeAdvanced: true };
+  assert.ok(ids({ provider: "own", "server.home": false, ...advanced }).includes("server.reachable"));
+  assert.ok(!ids({ provider: "own", "server.home": true, ...advanced }).includes("server.reachable"));
   assert.ok(!ids({ provider: "portainer", "portainer.web": "tunnel" }).includes("portainer.port"));
   assert.ok(ids({ provider: "portainer", "portainer.web": "proxy" }).includes("portainer.port"));
   assert.deepEqual(
@@ -148,4 +150,48 @@ test("CLI only receives reviewed answers from a temporary file which is then rem
   assert.deepEqual(contents, answers());
   await assert.rejects(fs.stat(args[4]), { code: "ENOENT" });
   await assert.rejects(interview.save(target, answers(), async () => false));
+});
+test("Advanced settings wait for the customize step, and each target skips what it doesn't need", () => {
+  const { applicable } = require("../media/fields");
+  const raw = everyTarget();
+  raw.encryptQuestions = [{ id: "encryptData", kind: "confirm", prompt: "Encrypt the data?", required: false, default: false }];
+  const fields = interview.fields(raw);
+  const ids = (answers) => applicable(fields, answers).map((q) => q.id);
+  // One customize step, right before the first advanced setting.
+  const at = fields.findIndex((q) => q.id === "customizeAdvanced");
+  assert.equal(fields[at + 1].advanced, true);
+  assert.ok(!fields.slice(0, at).some((q) => q.advanced));
+  const simple = ids({ provider: "hetzner" });
+  assert.ok(simple.includes("customizeAdvanced"));
+  assert.ok(!simple.some((id) => ["uptime", "signImages", "deployTags", "encryptData"].includes(id)));
+  assert.ok(ids({ provider: "hetzner", customizeAdvanced: true }).includes("encryptData"));
+  // Encryption only on one server; the server's own address, user and key are always asked.
+  assert.ok(!ids({ provider: "portainer", customizeAdvanced: true }).includes("encryptData"));
+  assert.ok(ids({ provider: "own" }).includes("server.host"));
+  assert.ok(!ids({ provider: "own" }).includes("server.home"));
+  // A target you already pay for has no budget or region; a serverless one has no region.
+  for (const provider of ["own", "portainer", "hosting"]) {
+    assert.ok(!ids({ provider }).includes("budgetMonthly"), provider);
+    assert.ok(!ids({ provider }).includes("region"), provider);
+  }
+  assert.ok(ids({ provider: "hetzner" }).includes("budgetMonthly"));
+  // Unasked required settings get OpsCrew's defaults; the customize step is never saved.
+  const given = interview.validate(fields, {
+    expectedMonthlyUsers: "<1k",
+    provider: "own",
+    domain: "",
+    "keepExternalServices.postgres": true,
+    "workerCommands.mailer": "node mailer.js",
+    "server.host": "",
+    customizeAdvanced: false,
+  });
+  const saved = interview.toSave(fields, given);
+  assert.equal(saved.customizeAdvanced, undefined);
+  assert.equal(saved.uptime, fields.find((q) => q.id === "uptime").default);
+  assert.equal(saved["server.home"], false);
+  assert.equal(saved.budgetMonthly, undefined);
+  assert.equal(saved.encryptData, undefined);
+  // A customized answer is kept as given.
+  const custom = interview.toSave(fields, { ...given, customizeAdvanced: true, uptime: "high" });
+  assert.equal(custom.uptime, "high");
 });

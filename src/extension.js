@@ -2587,7 +2587,7 @@ function controller(vscode, context) {
   async function submitInterview(msg) {
     const active = draft;
     if (!active || msg.id !== active.panel.id || active.panel.blocked) return;
-    const answers = interview.validate(active.panel.questions, msg.answers);
+    const answers = interview.toSave(active.panel.questions, interview.validate(active.panel.questions, msg.answers));
     if (sample) {
       files = files.filter((f) => f.id !== "interview");
       files.push({ id: "interview", title: "Requirements", file: "requirements.yaml" });
@@ -2615,10 +2615,9 @@ function controller(vscode, context) {
         "   /   " +
         answers.provider +
         "   /   " +
-        answers.budgetMonthly.amount +
-        " " +
-        answers.budgetMonthly.currency +
-        " per month",
+        (answers.budgetMonthly
+          ? answers.budgetMonthly.amount + " " + answers.budgetMonthly.currency + " per month"
+          : "no budget: you already pay for it"),
       "OpsCrew will check the questions again, validate your answers and write shared requirements and local interview state. It may check GitHub and repeat analysis for a selected app folder. No design or deployment will start." +
         (interview.savesInTerminalFlow(answers)
           ? ""

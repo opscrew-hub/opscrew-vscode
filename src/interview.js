@@ -24,7 +24,27 @@ const supported = new Set([
 const kinds = new Set(["single-select", "text", "confirm", "money"]);
 // Fixed kinds for the questions the sidebar's own checks rely on.
 const types = { budgetMonthly: "money", provider: "single-select", domain: "text", dnsProvider: "single-select" };
-const required = ["expectedMonthlyUsers", "budgetMonthly", "provider", "region", "uptime"];
+// Asked in every interview. Since OpsCrew 0.2.18 uptime and the other advanced settings come only
+// with advanced: true, which the sidebar asks for; an older OpsCrew always sends them.
+const required = ["expectedMonthlyUsers", "budgetMonthly", "provider", "region"];
+// As OpsCrew's interview (ADVANCED_QUESTION_IDS, ESSENTIAL_SERVER_IDS): asked only when the person
+// chooses to customize advanced settings; otherwise OpsCrew's defaults or the saved answers apply.
+const advancedIds = new Set(["uptime", "dataCriticality", "signImages", "deployTags", "encryptData"]);
+const essentialServer = new Set(["server.host", "server.user", "server.key"]);
+// As OpsCrew's skippedQuestionIdsForProvider: a target you already pay for has no budget, and one
+// without a server of its own choice has no region.
+const unpriced = ["own", "proxmox", "portainer", "hosting", "localhost"];
+const skipFor = { budgetMonthly: unpriced, region: [...unpriced, "cloudflare-workers", "github-pages"], domain: ["localhost"], dnsProvider: ["localhost"] };
+// Encryption at rest applies to an app on one server: a cloud server or one you have.
+const oneServer = () => [...supported, "own"];
+const customize = {
+  id: "customizeAdvanced",
+  kind: "confirm",
+  prompt: "Customize advanced settings?",
+  help: "Uptime, how bad losing data would be, image signing, deploy tags, encryption and the server's connection options. Otherwise OpsCrew uses its defaults, or your saved answers.",
+  required: false,
+  default: false,
+};
 const unsupported =
   "Use the terminal interview for this app: OpsCrew asks a question the sidebar can't show yet.";
 // Text answers checked as a domain; every other text answer is one line OpsCrew validates.
@@ -61,6 +81,7 @@ function fields(raw, reach) {
     !Array.isArray(raw.componentQuestions) ||
     !Array.isArray(extra(raw.serverQuestions)) ||
     !Array.isArray(extra(raw.portainerQuestions)) ||
+    !Array.isArray(extra(raw.encryptQuestions)) ||
     typeof raw.prefilled !== "boolean"
   )
     throw Error(unsupported);
@@ -82,6 +103,9 @@ function fields(raw, reach) {
     const field = { id: q.id, kind: q.kind, prompt: q.prompt, required: q.required };
     if (q.kind === "text") field.format = domainIds.has(q.id) ? "domain" : "line";
     if (when) field.when = when;
+    if (Object.hasOwn(skipFor, q.id)) field.skipFor = skipFor[q.id];
+    if (advancedIds.has(q.id) || (q.id.startsWith("server.") && !essentialServer.has(q.id))) field.advanced = true;
+    if (q.id === "encryptData") field.providers = oneServer();
     if (typeof q.help === "string") field.help = q.help;
     if (q.kind === "single-select") {
       if (!Array.isArray(q.options)) throw Error(unsupported);
@@ -129,13 +153,32 @@ function fields(raw, reach) {
     ...raw.componentQuestions.map((q) => normalize(q)),
     ...extra(raw.serverQuestions).map((q) => normalize(q, { provider: "own" })),
     ...extra(raw.portainerQuestions).map((q) => normalize(q, { provider: "portainer" })),
+    ...extra(raw.encryptQuestions).map((q) => normalize(q)),
   ];
   if (required.some((id) => !seen.has(id)) || seen.has("domain") !== seen.has("dnsProvider"))
     throw Error(unsupported);
   const offersHosting = questions.find((q) => q.id === "provider")?.options.some((o) => o.value === "hosting");
   if (offersHosting) questions.push(...hostingQuestions(reach).map((q) => normalize(q, q.when)));
+  // One step before the advanced settings, as the terminal's "Customize advanced options?".
+  if (questions.some((q) => q.advanced)) {
+    if (seen.has(customize.id)) throw Error(unsupported);
+    const at = questions.findIndex((q) => q.advanced);
+    questions.splice(at, 0, { ...customize });
+  }
   return questions;
 }
+// The answers to save: without the customize step, with OpsCrew's defaults for the required
+// advanced settings left unasked (as OpsCrew's defaultAdvancedAnswers), so every OpsCrew accepts them.
+function toSave(questions, answers) {
+  const out = { ...answers };
+  delete out[customize.id];
+  if (answers[customize.id] !== true)
+    for (const q of questions)
+      if (q.advanced && q.required && q.default != null && !Object.hasOwn(out, q.id) && applies(q, out)) out[q.id] = q.default;
+  return out;
+}
+// Whether a question's target rules let it apply to these answers (the customize step aside).
+const applies = (q, answers) => applicable([q], { ...answers, [customize.id]: true }).length === 1;
 // The providers OpsCrew saves through the CLI's answers file; the others save through OpsCrew's
 // MCP tool, which can ask to trust a Portainer's certificate in the sidebar.
 const savesInTerminalFlow = (answers) => supported.has(answers.provider);
@@ -322,5 +365,6 @@ module.exports = {
   snapshot,
   save,
   savesInTerminalFlow,
+  toSave,
   sample,
 };

@@ -39,6 +39,9 @@ function applicable(questions, answers) {
   return questions.filter(
     (q) =>
       (!q.when || Object.entries(q.when).every(([id, value]) => answers[id] === value)) &&
+      (!q.skipFor || !q.skipFor.includes(answers.provider)) &&
+      (!q.providers || q.providers.includes(answers.provider)) &&
+      (!q.advanced || answers.customizeAdvanced === true) &&
       (q.id !== "dnsProvider" || !!answers.domain) &&
       (q.id !== "server.reachable" || answers["server.home"] !== true) &&
       (q.id !== "portainer.port" || answers["portainer.web"] === "proxy"),

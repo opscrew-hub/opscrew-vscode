@@ -102,7 +102,9 @@ async function interviewQuestions(file, projectDir, node, app, launch = spawn, c
     projectDir,
     node,
     launch,
-    (call) => call("opscrew_interview_questions", { projectDir, app }),
+    // Every question, the advanced settings included (OpsCrew 0.2.18 hides them otherwise); the
+    // sidebar shows them only when the person chooses to customize them.
+    (call) => call("opscrew_interview_questions", { projectDir, app, advanced: true }),
     extra,
   );
 }

@@ -49,7 +49,7 @@ When you choose a terminal, it stays visible so you can inspect its output. Clos
 
 ## Review and save requirements
 
-Use **Next** and **Back** to move between questions. Pick a folder when OpsCrew finds several. Enter a positive monthly budget in EUR or USD. A domain is optional. **Decide later** also clears the DNS selection. Use the keyboard with Tab, arrow keys and Enter. Choose a row under **Review requirements** to edit its answer.
+Use **Next** and **Back** to move between questions. After the essential questions, **Customize advanced settings?** adds uptime, how bad losing data would be, image signing, deploy tags, encryption and a server's connection options; otherwise OpsCrew uses its defaults, or your saved answers. A target you already pay for isn't asked for a budget or region. Pick a folder when OpsCrew finds several. Enter a positive monthly budget in EUR or USD. A domain is optional. **Decide later** also clears the DNS selection. Use the keyboard with Tab, arrow keys and Enter. Choose a row under **Review requirements** to edit its answer.
 
 Check the app and destination above the questions. The file is shared across environments for this app. Selecting staging does not create a staging override. Use **Save requirements** and confirm the separate VS Code prompt. OpsCrew may check repository visibility with GitHub at load and save. It may update analysis when choosing an app folder. No infrastructure changes run. Close any completed workflow terminal before starting the interview.
 
