@@ -95,6 +95,7 @@ test("Follow-ups apply only to their target, and a hosting account adds its own"
     "workerCommands.mailer": " node mailer.js ",
     "server.host": "",
     "server.home": true,
+    customizeAdvanced: false,
   };
   assert.equal(interview.validate(fields, answers)["workerCommands.mailer"], "node mailer.js");
   assert.throws(() => interview.validate(fields, { ...answers, "workerCommands.mailer": "a\nb" }));
