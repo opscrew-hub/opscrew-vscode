@@ -74,27 +74,28 @@ const validCredential = (name) => typeof name === "string" && credentialPattern.
 
 const hash = (v) => typeof v === "string" && /^[0-9a-f]{64}$/i.test(v);
 // opscrew_plan's data → opscrew_apply's hash arguments, as core maps them: planHash is the IaC
-// plan, else the host or stack plan, else the local plan; host and stack hashes ride beside an
-// IaC hash only. Returns undefined when there is nothing to apply or a value is not a hash.
+// plan, else the host, stack or local plan; a host or stack plan beside it goes under its own
+// name, and every other kind of plan in otherPlanHashes, as OpsCrew returns them (0.2.18).
+// Returns undefined when there is nothing to apply or a value is not a hash.
 function applyArguments(data) {
   if (!data || typeof data !== "object" || data.upToDate === true) return;
   const out = {};
-  const second = data.hostPlanHash ?? data.stackPlanHash;
-  const secondName = data.hostPlanHash !== undefined ? "hostPlanHash" : "stackPlanHash";
-  const primary = data.planHash ?? second ?? data.localPlanHash;
-  if (primary !== undefined) out.planHash = primary;
-  if (data.planHash !== undefined && second !== undefined) out[secondName] = second;
+  const primary = ["planHash", "hostPlanHash", "stackPlanHash", "localPlanHash"].find((name) => data[name] !== undefined);
+  if (primary) out.planHash = data[primary];
   for (const name of [
+    "hostPlanHash",
+    "stackPlanHash",
     "cloudflarePlanHash",
     "storagePlanHash",
     "backupsPlanHash",
     "pagesPlanHash",
     "pagesVerificationPlanHash",
   ])
-    if (data[name] !== undefined) out[name] = data[name];
-  if (data.runnerHostPlanHashes !== undefined) {
-    if (!Array.isArray(data.runnerHostPlanHashes) || data.runnerHostPlanHashes.length > 50) return;
-    if (data.runnerHostPlanHashes.length) out.runnerHostPlanHashes = data.runnerHostPlanHashes;
+    if (data[name] !== undefined && name !== primary) out[name] = data[name];
+  for (const name of ["runnerHostPlanHashes", "otherPlanHashes"]) {
+    if (data[name] === undefined) continue;
+    if (!Array.isArray(data[name]) || data[name].length > 50) return;
+    if (data[name].length) out[name] = data[name];
   }
   const values = Object.values(out).flat();
   if (!values.length || !values.every(hash)) return;
@@ -198,7 +199,8 @@ const hashRules = Object.fromEntries(
     "pagesVerificationPlanHash",
   ].map((n) => [n, hash]),
 );
-hashRules.runnerHostPlanHashes = (v) => Array.isArray(v) && v.length >= 1 && v.length <= 50 && v.every(hash);
+hashRules.runnerHostPlanHashes = hashRules.otherPlanHashes = (v) =>
+  Array.isArray(v) && v.length >= 1 && v.length <= 50 && v.every(hash);
 const toolRules = {
   opscrew_plan: choiceRules,
   opscrew_apply: { ...choiceRules, ...hashRules },

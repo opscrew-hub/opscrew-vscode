@@ -31,6 +31,17 @@ test("apply arguments follow core's mapping of opscrew_plan's hashes", () => {
     stackPlanHash: h("d"),
     runnerHostPlanHashes: [h("f")],
   });
+  // OpsCrew 0.2.18 returns every other plan's hash as otherPlanHashes, for apply under that name.
+  assert.deepEqual(runner.applyArguments({ planHash: h("a"), hostPlanHash: h("b"), stackPlanHash: h("c"), otherPlanHashes: [h("d")] }), {
+    planHash: h("a"),
+    hostPlanHash: h("b"),
+    stackPlanHash: h("c"),
+    otherPlanHashes: [h("d")],
+  });
+  assert.deepEqual(runner.applyArguments({ hostPlanHash: h("b"), stackPlanHash: h("c") }), { planHash: h("b"), stackPlanHash: h("c") });
+  assert.deepEqual(runner.applyArguments({ otherPlanHashes: [h("d")] }), { otherPlanHashes: [h("d")] });
+  assert.equal(runner.applyArguments({ planHash: h("a"), otherPlanHashes: ["x"] }), undefined);
+  assert.deepEqual(runner.toolArguments("opscrew_apply", { planHash: h("a"), otherPlanHashes: [h("d")] }), { planHash: h("a"), otherPlanHashes: [h("d")] });
   assert.equal(runner.applyArguments({ upToDate: true, planHash: h("a") }), undefined);
   assert.equal(runner.applyArguments({}), undefined);
   assert.equal(runner.applyArguments({ planHash: "--yes" }), undefined);
