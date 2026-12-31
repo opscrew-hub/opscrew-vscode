@@ -286,7 +286,7 @@ function deployment(info) {
       el(
         "p",
         "caption",
-        "To recover, read the logs first. Recover lists snapshots here, and tests a restore, rolls back or restores data in a terminal, where OpsCrew shows the consequences and asks you to confirm.",
+        "To recover, read the logs first. Recover lists snapshots, tests a restore, rolls back or restores data. OpsCrew shows the consequences and asks you to confirm, here with OpsCrew 0.2.18 or later, or in a terminal.",
       ),
     );
   mount.append(area);

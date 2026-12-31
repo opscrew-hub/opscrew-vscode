@@ -1818,7 +1818,9 @@ function controller(vscode, context) {
     if (kind === "plan")
       return d.upToDate === true
         ? "Nothing to apply: the infrastructure already matches the plan."
-        : "Plan ready. Read the report, then apply it from here.";
+        : runner.applyArguments(d)
+          ? "Plan ready. Read the report, then apply it from here."
+          : "Finished. Read the report: it says what comes next.";
     if (d.applied === false && d.upToDate !== true) return "Finished. OpsCrew applied no change.";
     return d.secretsStored === false && typeof d.nextStep === "string"
       ? "Applied. The deploy secrets are not stored yet: finish in the terminal, where OpsCrew asks for the production values."
@@ -2097,7 +2099,7 @@ function controller(vscode, context) {
               ? "Finished. The deploy secrets are stored; OpsCrew's report is below."
               : "Done. OpsCrew's report is below."
           : result.data.code === "APPROVAL_REFUSED"
-            ? "Not approved, so OpsCrew made no change. Its report says what happened."
+            ? "Not approved, so OpsCrew stopped there. Its report says what it did before that."
             : "OpsCrew stopped. Its report below says why and what to do next.";
         if (result.ok && kind === "cliPlan" && result.data.plans)
           cliPlanned = { root: current.root, app: current.app, env: current.env, plans: result.data.plans };
@@ -2621,7 +2623,7 @@ function controller(vscode, context) {
       "OpsCrew will check the questions again, validate your answers and write shared requirements and local interview state. It may check GitHub and repeat analysis for a selected app folder. No design or deployment will start." +
         (interview.savesInTerminalFlow(answers)
           ? ""
-          : " OpsCrew may contact your server, Portainer or hosting account with the saved credentials, and asks you to trust a Portainer's certificate in the sidebar."),
+          : " OpsCrew may contact your server, Portainer, cluster or hosting account with the saved credentials, and asks you to trust a Portainer's certificate in the sidebar."),
     ].join("\n\n");
     if (
       (await ui.showWarningMessage(

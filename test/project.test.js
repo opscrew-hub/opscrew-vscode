@@ -1513,6 +1513,17 @@ test("planning in OpsCrew's own flow answers its questions natively, then applie
   assert.match(state.run.report, new RegExp("Applied " + "d".repeat(64) + "\\nApplied " + "c".repeat(64)));
   assert.deepEqual(log.terminals, []);
 });
+test("a declined approval says OpsCrew stopped there, never that nothing changed", async (t) => {
+  const { log, api, c, rev } = await provisioned(t);
+  api.window.showQuickPick = async (items) => items.find((i) => i.id === "rollback");
+  api.window.showWarningMessage = async () => "Run in the sidebar";
+  await c.handle({ type: "recover", revision: rev() });
+  let state = await until(log, (s) => s.run?.state === "waiting");
+  c.handle({ type: "answer", job: state.run.id, ask: state.run.ask.id, approve: false });
+  state = await until(log, (s) => s.run?.state === "failed");
+  // An earlier approval of the same run may already have been applied.
+  assert.match(state.run.headline, /^Not approved, so OpsCrew stopped there\. Its report says what it did before that/);
+});
 test("a question can be cancelled from the card, which stops the command before any change", async (t) => {
   const { log, api, c, rev } = await provisioned(t);
   api.window.showQuickPick = async (items) => items.find((i) => i.id === "restore") ?? undefined;
