@@ -33,11 +33,14 @@ const advancedIds = new Set(["uptime", "dataCriticality", "signImages", "deployT
 const essentialServer = new Set(["server.host", "server.user", "server.key"]);
 // As OpsCrew's skippedQuestionIdsForProvider: a target you already pay for has no budget, and one
 // without a server of its own choice has no region.
-const unpriced = ["own", "proxmox", "portainer", "hosting", "localhost"];
+const unpriced = ["own", "proxmox", "portainer", "kubernetes", "hosting", "localhost"];
 const skipFor = { budgetMonthly: unpriced, region: [...unpriced, "cloudflare-workers", "github-pages"], domain: ["localhost"], dnsProvider: ["localhost"] };
 // Encryption at rest applies to an app on one server: every server provider in OpsCrew's registry
 // (CLOUD_PROVIDER_IDS, including those set up by host plans) or one you have, as onOneServer.
 const oneServer = () => [...supported, "netcup", "proxmox", "ovhcloudvps", "own"];
+// OpsCrew needs details of these providers' servers (an ordered server's id, a new VM's address)
+// that it asks for only in its terminal interview. Once saved there, the rest can change here.
+const terminalFirst = new Set(["netcup", "proxmox"]);
 const customize = {
   id: "customizeAdvanced",
   kind: "confirm",
@@ -82,6 +85,7 @@ function fields(raw, reach) {
     !Array.isArray(raw.componentQuestions) ||
     !Array.isArray(extra(raw.serverQuestions)) ||
     !Array.isArray(extra(raw.portainerQuestions)) ||
+    !Array.isArray(extra(raw.kubernetesQuestions)) ||
     !Array.isArray(extra(raw.encryptQuestions)) ||
     typeof raw.prefilled !== "boolean"
   )
@@ -104,7 +108,8 @@ function fields(raw, reach) {
     const field = { id: q.id, kind: q.kind, prompt: q.prompt, required: q.required };
     if (q.kind === "text") field.format = domainIds.has(q.id) ? "domain" : "line";
     if (when) field.when = when;
-    if (Object.hasOwn(skipFor, q.id)) field.skipFor = skipFor[q.id];
+    // OpsCrew before 0.2.18, which sends no encryption question, requires a budget on every target.
+    if (Object.hasOwn(skipFor, q.id) && (q.id !== "budgetMonthly" || raw.encryptQuestions)) field.skipFor = skipFor[q.id];
     if (advancedIds.has(q.id) || (q.id.startsWith("server.") && !essentialServer.has(q.id))) field.advanced = true;
     if (q.id === "encryptData") field.providers = oneServer();
     if (typeof q.help === "string") field.help = q.help;
@@ -128,7 +133,12 @@ function fields(raw, reach) {
               .some((part) => !part || part === "." || part === ".." || /[\\:\x00-\x1f]/.test(part))
           )
             throw Error(unsupported);
-          return { label, value, ...(typeof hint === "string" ? { hint } : {}) };
+          return {
+            label,
+            value,
+            ...(typeof hint === "string" ? { hint } : {}),
+            ...(q.id === "provider" && terminalFirst.has(value) && value !== q.default ? { terminal: true } : {}),
+          };
         });
       if (!field.options.length) throw Error(unsupported);
     }
@@ -154,6 +164,7 @@ function fields(raw, reach) {
     ...raw.componentQuestions.map((q) => normalize(q)),
     ...extra(raw.serverQuestions).map((q) => normalize(q, { provider: "own" })),
     ...extra(raw.portainerQuestions).map((q) => normalize(q, { provider: "portainer" })),
+    ...extra(raw.kubernetesQuestions).map((q) => normalize(q, { provider: "kubernetes" })),
     ...extra(raw.encryptQuestions).map((q) => normalize(q)),
   ];
   if (required.some((id) => !seen.has(id)) || seen.has("domain") !== seen.has("dnsProvider"))
@@ -169,13 +180,15 @@ function fields(raw, reach) {
   return questions;
 }
 // The answers to save: without the customize step, with OpsCrew's defaults for the required
-// advanced settings left unasked (as OpsCrew's defaultAdvancedAnswers), so every OpsCrew accepts them.
+// advanced settings left unasked (as OpsCrew's defaultAdvancedAnswers), so every OpsCrew accepts
+// them. A server's own options stay out: OpsCrew decides those from its address and the domain, or
+// keeps the saved ones.
 function toSave(questions, answers) {
   const out = { ...answers };
   delete out[customize.id];
   if (answers[customize.id] !== true)
     for (const q of questions)
-      if (q.advanced && q.required && q.default != null && !Object.hasOwn(out, q.id) && applies(q, out)) out[q.id] = q.default;
+      if (advancedIds.has(q.id) && q.required && q.default != null && !Object.hasOwn(out, q.id) && applies(q, out)) out[q.id] = q.default;
   return out;
 }
 // Whether a question's target rules let it apply to these answers (the customize step aside).

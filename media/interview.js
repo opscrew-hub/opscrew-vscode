@@ -284,7 +284,7 @@ function renderInterview(panel) {
         el(
           "p",
           "caption",
-          "A server you have, your Portainer and a hosting account each get their own questions next. A hosting account is offered once its panel or SFTP details are saved under credentials.",
+          "A server you have, your Portainer, your Kubernetes cluster and a hosting account each get their own questions next. netcup and Proxmox VE start in the terminal interview, which asks for their server's details. A hosting account is offered once its panel or SFTP details are saved under credentials.",
         ),
         terminal,
       );

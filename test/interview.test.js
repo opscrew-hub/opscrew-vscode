@@ -177,6 +177,9 @@ test("Advanced settings wait for the customize step, and each target skips what 
     assert.ok(!ids({ provider }).includes("budgetMonthly"), provider);
     assert.ok(!ids({ provider }).includes("region"), provider);
   }
+  // OpsCrew before 0.2.18, which has no encryption question, still requires a budget there.
+  const older = applicable(interview.fields(everyTarget()), { provider: "own" }).map((q) => q.id);
+  assert.ok(older.includes("budgetMonthly") && !older.includes("region"));
   assert.ok(ids({ provider: "hetzner" }).includes("budgetMonthly"));
   // Unasked required settings get OpsCrew's defaults; the customize step is never saved.
   const given = interview.validate(fields, {
@@ -191,10 +194,66 @@ test("Advanced settings wait for the customize step, and each target skips what 
   const saved = interview.toSave(fields, given);
   assert.equal(saved.customizeAdvanced, undefined);
   assert.equal(saved.uptime, fields.find((q) => q.id === "uptime").default);
-  assert.equal(saved["server.home"], false);
+  // A server's unasked options stay out: OpsCrew decides them from its address and the domain.
+  assert.ok(!Object.keys(saved).some((id) => id.startsWith("server.") && id !== "server.host"));
   assert.equal(saved.budgetMonthly, undefined);
   assert.equal(saved.encryptData, undefined);
   // A customized answer is kept as given.
   const custom = interview.toSave(fields, { ...given, customizeAdvanced: true, uptime: "high" });
   assert.equal(custom.uptime, "high");
+});
+test("a server's way to serve the site is asked only with a domain on Cloudflare", () => {
+  const { applicable } = require("../media/fields");
+  const raw = everyTarget();
+  raw.serverQuestions.push({
+    id: "server.serve", kind: "single-select", prompt: "How to serve it?", required: true, default: "tunnel",
+    options: [{ value: "tunnel", label: "A tunnel" }, { value: "dns-only", label: "DNS only" }],
+  });
+  const fields = interview.fields(raw);
+  const asked = (answers) =>
+    applicable(fields, { provider: "own", customizeAdvanced: true, ...answers }).some((q) => q.id === "server.serve");
+  // Without one OpsCrew refuses anything but DNS only, and picks that itself.
+  assert.ok(!asked({ domain: "" }));
+  assert.ok(!asked({ domain: "shop.example.com", dnsProvider: "other" }));
+  assert.ok(asked({ domain: "shop.example.com", dnsProvider: "cloudflare" }));
+  // A server the internet can't reach always uses the tunnel.
+  assert.ok(!asked({ domain: "shop.example.com", dnsProvider: "cloudflare", "server.reachable": false }));
+});
+test("a Kubernetes cluster gets its own questions, and no budget or region", () => {
+  const { applicable } = require("../media/fields");
+  const raw = everyTarget();
+  raw.questions.find((q) => q.id === "provider").options.push({ value: "kubernetes", label: "Your cluster" });
+  raw.kubernetesQuestions = [
+    { id: "kubernetes.context", kind: "text", prompt: "Which context?", required: true },
+    { id: "kubernetes.namespace", kind: "text", prompt: "Which namespace?", required: true },
+    { id: "kubernetes.web", kind: "single-select", prompt: "How visitors reach it?", required: false, default: "ingress", options: [{ value: "ingress", label: "Ingress" }, { value: "tunnel", label: "A tunnel" }] },
+    { id: "kubernetes.ingressClassName", kind: "text", prompt: "Which class?", required: false },
+    { id: "kubernetes.tlsSecretName", kind: "text", prompt: "Which TLS secret?", required: false },
+  ];
+  raw.encryptQuestions = [];
+  const fields = interview.fields(raw);
+  const ids = (answers) => applicable(fields, answers).map((q) => q.id);
+  const cluster = ids({ provider: "kubernetes" });
+  assert.deepEqual(cluster.filter((id) => id.startsWith("kubernetes.")), raw.kubernetesQuestions.map((q) => q.id));
+  assert.ok(!cluster.includes("budgetMonthly") && !cluster.includes("region"));
+  assert.ok(!ids({ provider: "hetzner" }).some((id) => id.startsWith("kubernetes.")));
+  const tunnel = ids({ provider: "kubernetes", "kubernetes.web": "tunnel" });
+  assert.ok(!tunnel.includes("kubernetes.ingressClassName") && !tunnel.includes("kubernetes.tlsSecretName"));
+});
+test("a provider whose server details OpsCrew asks for only in a terminal says so at once", () => {
+  const { checkAnswer } = require("../media/fields");
+  const raw = everyTarget();
+  const provider = raw.questions.find((q) => q.id === "provider");
+  provider.options.push(
+    { value: "netcup", label: "netcup" },
+    { value: "proxmox", label: "Proxmox VE" },
+    { value: "ovhcloudvps", label: "OVHcloud VPS" },
+  );
+  const field = () => interview.fields(raw).find((q) => q.id === "provider");
+  for (const value of ["netcup", "proxmox"]) assert.throws(() => checkAnswer(field(), value), /Interview in terminal/, value);
+  assert.equal(checkAnswer(field(), "ovhcloudvps"), "ovhcloudvps");
+  // Once saved from the terminal, its answers stay and the rest can change in the sidebar.
+  provider.default = "netcup";
+  assert.equal(checkAnswer(field(), "netcup"), "netcup");
+  assert.throws(() => checkAnswer(field(), "proxmox"), /Interview in terminal/);
 });
