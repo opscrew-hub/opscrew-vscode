@@ -7,4 +7,9 @@
   older CLI.
 - [x] T005 Docs, changelog, roadmap, version 0.18.0.
 - [ ] T006 Windows check.
-- [ ] T007 Against the real CLI 0.2.18 once it ships (watch #440).
+- [x] T007 Against the real CLI 0.2.18, what runs without a deployment: on Windows, with the staged
+  0.2.18, every question kind but the multiple choice, a refused answer asked again, an approval
+  declined and approved, cancel, a closed input, a declined password, clean refusals of rollback,
+  restore, the restore test, plan and apply, and the terminal fallback with 0.2.17.
+- [ ] T008 Against a real deployment: a plan applied from its hashes, finishing with production
+  values, a rollback, a restore and a restore test, each approved in its card.
