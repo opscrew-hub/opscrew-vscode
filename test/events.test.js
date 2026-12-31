@@ -27,6 +27,13 @@ test("asks are read as protocol 1 defines them, and anything else is refused", (
     assert.equal(events.parseAsk(bad), undefined, JSON.stringify(bad));
 });
 
+test("an approval too long to show whole says so", () => {
+  const lines = Array.from({ length: 205 }, (_, i) => "line " + i);
+  const shown = events.parseAsk({ id: 1, kind: "approval", title: "Apply", lines }).message;
+  assert.match(shown, /line 199\n… 5 more lines\. Decline and use a terminal to read them all\.$/);
+  assert.doesNotMatch(events.parseAsk({ id: 1, kind: "approval", title: "Apply", lines: lines.slice(0, 200) }).message, /more lines/);
+});
+
 test("answers fit their ask's kind before they are sent", () => {
   const ask = (m) => events.parseAsk({ id: 1, message: "q", ...m });
   const select = ask({ kind: "select", options: [{ value: "a", label: "A" }] });
@@ -95,6 +102,29 @@ test("a password goes only into its answer line, and declining stops before any 
   const declined = await events.runCommand({ ...target, args: ["provision", "--app", ".", "--env", "prod"], onAsk: async () => ({ decline: true }) }).done;
   assert.equal(declined.data.code, "INTERACTIVE_REQUIRED");
   assert.match(declined.data.hint, /in a terminal/);
+});
+
+test("a long run keeps its end: the reason it stopped and every plan", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opscrew-long-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "opscrew.js");
+  const plans = Array.from({ length: 12 }, (_, i) => ({ label: "runner machine " + i, hash: i.toString(16).padStart(64, "0") }));
+  fs.writeFileSync(
+    file,
+    `const out = (m) => process.stdout.write(JSON.stringify(m) + "\\n");
+out({ type: "hello", protocol: 1, version: "0.2.18", client: "opscrew-vscode" });
+for (let i = 0; i < 100; i++) out({ type: "progress", stream: "stdout", text: "step " + i + " " + "x".repeat(200) });
+if (process.argv.includes("rollback")) out({ type: "result", ok: false, exitCode: 1, code: "COMMAND_FAILED", message: "The server refused.", hint: "Try again." });
+else out({ type: "result", ok: true, exitCode: 0, plans: ${JSON.stringify(plans)} });
+`,
+  );
+  const failed = await events.runCommand({ ...target, file, args: ["rollback"], onAsk: async () => ({ cancel: true }) }).done;
+  assert.match(failed.text, /The server refused\.\nTry again\.$/);
+  assert.match(failed.text, /^…/);
+  assert.ok(failed.text.length <= 8000);
+  const planned = await events.runCommand({ ...target, file, args: ["provision"], onAsk: async () => ({ cancel: true }) }).done;
+  assert.equal(planned.data.plans.length, 12);
+  assert.equal(require("../src/project").argumentsFor("apply", ".", "prod", planned.data.plans.map((p) => p.hash)).length, 5 + 24);
 });
 
 test("a CLI without event mode, unsafe flags and a broken stream are refused plainly", async (t) => {

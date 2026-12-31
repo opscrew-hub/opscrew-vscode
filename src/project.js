@@ -218,7 +218,7 @@ function argumentsFor(action, app, environment, value) {
     case "apply":
     {
       const hashes = Array.isArray(value) ? value : [value];
-      if (!hashes.length || hashes.length > 10 || !hashes.every((h) => typeof h === "string" && /^[a-f0-9]{64}$/.test(h)))
+      if (!hashes.length || hashes.length > 60 || !hashes.every((h) => typeof h === "string" && /^[a-f0-9]{64}$/.test(h)))
         throw Error("Invalid plan hash.");
       return ["provision", ...which, "--env", environment, ...hashes.flatMap((h) => ["--approve", h])];
     }

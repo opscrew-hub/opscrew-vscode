@@ -32,7 +32,12 @@ function parseAsk(m) {
   if (m.kind === "approval") {
     const lines = Array.isArray(m.lines) ? m.lines.filter((l) => typeof l === "string").map((l) => clean(l, 1000)) : [];
     ask.title = str(m.title, 300) || "OpsCrew asks for your approval";
-    ask.message = [ask.title, ...lines.slice(0, 200)].join("\n");
+    const more = lines.length - 200;
+    ask.message = [
+      ask.title,
+      ...lines.slice(0, 200),
+      ...(more > 0 ? ["… " + more + " more line" + (more === 1 ? "" : "s") + ". Decline and use a terminal to read them all."] : []),
+    ].join("\n");
     ask.phrase = null;
     if (m.phrase !== undefined) {
       if (typeof m.phrase !== "string" || !m.phrase || m.phrase.length > 120 || /[\x00-\x1f\x7f]/.test(m.phrase) || clean(m.phrase, 120) !== m.phrase) return;
@@ -155,11 +160,11 @@ function runCommand({ file, node, root, args, credentials = {}, onProgress, onAs
       return;
     }
     if (m.type === "progress") {
-      const line = str(m.text, 500);
+      const line = str(m.text, 2000);
       if (line) {
         lines.push(line);
         if (lines.length > 400) lines.shift();
-        onProgress?.(line);
+        onProgress?.(clean(line, 500));
       }
     } else if (m.type === "ask") void ask(m);
     else if (m.type === "invalid") refused = { id: m.id, message: str(m.message, 500) };
@@ -169,12 +174,14 @@ function runCommand({ file, node, root, args, credentials = {}, onProgress, onAs
         ...(typeof m.code === "string" ? { code: clean(m.code, 80) } : {}),
         ...(typeof m.hint === "string" ? { hint: str(m.hint, 1000) } : {}),
         // Every plan a --plan-only run stopped before, each needing its own approval.
-        ...(Array.isArray(m.plans) && m.plans.length && m.plans.length <= 10 && m.plans.every(planEntry)
+        ...(Array.isArray(m.plans) && m.plans.length && m.plans.length <= 60 && m.plans.every(planEntry)
           ? { plans: m.plans.map((p) => ({ label: str(p.label, 120) || "plan", hash: p.hash.replace(/^sha256:/i, "").toLowerCase() })) }
           : {}),
       };
       const tail = [str(m.message, 2000), data.hint].filter(Boolean);
-      end(undefined, { ok: m.ok === true, text: clean([...lines.slice(-120), ...tail].join("\n"), 8000), data });
+      // A long report loses its start, never its end: why it stopped and what to do next.
+      const report = [...lines.slice(-120), ...tail].join("\n");
+      end(undefined, { ok: m.ok === true, text: report.length > 8000 ? "…" + report.slice(-7999) : report, data });
     }
   }
   proc.on("error", () => end(Error("OpsCrew could not start. Check Node.js and the OpsCrew build.")));
